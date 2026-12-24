@@ -1,0 +1,91 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Animar em 3D</title>
+<style>body{margin:0;padding:16px;background:#141a3c;color:#eef1fa;font:16px/1.5 system-ui,sans-serif;max-width:420px;margin-inline:auto}canvas{width:100%;border-radius:20px;background:#2337c6}button,a,label{display:block;margin:10px 0}button,a{width:100%;box-sizing:border-box;padding:14px;border:0;border-radius:12px;background:#ff6b57;color:#141a3c;font:bold 16px system-ui;text-align:center}a[hidden]{display:none}input[type=range]{width:100%}</style></head><body>
+<canvas id="c" width="720" height="1280"></canvas><div id="info">Carregando sua cena.</div>
+<label>Personagem (PNG sem fundo)<br><input id="img" type="file" accept="image/*"></label>
+<label>Altura do pescoço<input id="pesc" type="range" min="40" max="75" value="58"></label>
+<label>Altura do quadril<input id="quad" type="range" min="20" max="50" value="36"></label>
+<button id="ver">Ver animação</button><button id="gravar">Gravar vídeo</button><a id="baixar" hidden></a>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>
+const $=i=>document.getElementById(i),cv=$('c'),r=new THREE.WebGLRenderer({canvas:cv,antialias:true,preserveDrawingBuffer:true});r.setSize(720,1280,false);
+const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,720/1280,.1,300);sc.background=new THREE.Color();sc.fog=new THREE.Fog(0,30,70);sc.add(cam);
+const hemi=new THREE.HemisphereLight(0xffffff,0x445577,.8),sol=new THREE.DirectionalLight(0xffffff,.6);sol.position.set(5,10,7);sc.add(hemi,sol);
+const mesh=(g,m,x=0,y=0,z=0)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,z);sc.add(o);return o};
+const chao=mesh(new THREE.PlaneGeometry(120,120),new THREE.MeshLambertMaterial({color:0x4f9d69}),0,-.05,0);chao.rotation.x=-Math.PI/2;
+const sombra=mesh(new THREE.CircleGeometry(1.5,32),new THREE.MeshBasicMaterial({color:0,transparent:true,opacity:.35}),0,.02,0);sombra.rotation.x=-Math.PI/2;
+const veu=new THREE.Mesh(new THREE.PlaneGeometry(2,3),new THREE.MeshBasicMaterial({color:0,transparent:true,depthTest:false,fog:false}));veu.position.z=-.5;veu.renderOrder=9;cam.add(veu);
+const confete=[...Array(220)].map((_,i)=>{const o=mesh(new THREE.PlaneGeometry(.18,.28),new THREE.MeshBasicMaterial({color:new THREE.Color().setHSL(i/17%1,.9,.6),side:2}));o.userData=[Math.random()*14-7,Math.random()*9,Math.random()*8-4];return o});
+const cenario=new THREE.Group();cenario.position.z=-11;sc.add(cenario);
+const geo={caixa:()=>new THREE.BoxGeometry(1,1,1),esfera:()=>new THREE.SphereGeometry(.5,24,16),cilindro:()=>new THREE.CylinderGeometry(.5,.5,1,24),cone:()=>new THREE.ConeGeometry(.5,1,24)};
+function peca(p){const o=new THREE.Mesh((geo[p.forma]||geo.caixa)(),new THREE.MeshLambertMaterial({color:p.cor||'#ccc'}));o.position.fromArray(p.posicao||[0,0,0]);o.scale.fromArray(p.tamanho||[1,1,1]);if(Array.isArray(p.rotacao))o.rotation.fromArray(p.rotacao.map(v=>v*Math.PI/180));cenario.add(o)}
+const padrao=[];for(const[x,z,c]of[[-6,0,'#ffe2b8'],[0,-3,'#ffffff'],[6,1,'#ffc933']])padrao.push({forma:'caixa',cor:c,posicao:[x,1.5,z],tamanho:[3,3,3]},{forma:'cone',cor:'#ff6b57',posicao:[x,4,z],tamanho:[4.5,2,4.5]});
+(async()=>{let l=[];try{const s=localStorage.getItem('sala');if(s){const j=await(await fetch('/cena?sala='+s)).json();l=j.pecas;if(j.roteiro)rot=j.roteiro}}catch{}(l.length?l:padrao).forEach(peca);$('info').textContent=(l.length?l.length+' peças da sua cena carregadas.':'Sua cena salva está vazia, usei um cenário simples.')+' Agora escolha a imagem do personagem.'})();
+const model=new THREE.Group();sc.add(model);let ry,rx,dist,base,caixa,boneco;
+const clear=()=>{model.children.slice().forEach(o=>model.remove(o))};
+function inflar(img){
+const k=Math.min(1,260/Math.max(img.width,img.height)),w=Math.round(img.width*k)+2,h=Math.round(img.height*k)+2,N=w*h,c=document.createElement('canvas');c.width=w;c.height=h;
+const x=c.getContext('2d');x.drawImage(img,1,1,w-2,h-2);const px=x.getImageData(0,0,w,h).data;
+const viz=i=>[i%w?i-1:-1,i%w<w-1?i+1:-1,i-w,i+w<N?i+w:-1].filter(j=>j>=0);
+const m=new Uint8Array(N);for(let i=0;i<N;i++)m[i]=px[i*4+3]>127?1:0;
+const canto=(w+1)*4;
+if(px[canto+3]>127){const q=[0],visto=new Uint8Array(N);visto[0]=1;while(q.length){const i=q.pop();m[i]=0;for(const j of viz(i)){if(visto[j])continue;const n=j*4;if(px[n+3]<128||Math.abs(px[n]-px[canto])+Math.abs(px[n+1]-px[canto+1])+Math.abs(px[n+2]-px[canto+2])<40){visto[j]=1;q.push(j)}}}}
+for(let i=0;i<N;i++)if(i<w||i>=N-w||i%w==0||i%w==w-1)m[i]=0;
+const Q=new Uint8Array(N);for(let i=0;i<N-w-1;i++)Q[i]=m[i]&m[i+1]&m[i+w]&m[i+w+1];
+const d=new Float32Array(N);for(let i=w+1;i<N;i++)d[i]=Q[i]&&Q[i-1]&&Q[i-w]&&Q[i-w-1]?1e6:0;
+for(const s of[1,-1])for(let k=0;k<N;k++){const i=s>0?k:N-1-k;if(!d[i])continue;for(const[o,c]of[[1,1],[w,1],[w-1,1.414],[w+1,1.414]])d[i]=Math.min(d[i],d[i-s*o]+c)}
+const ordem=[];for(let i=0;i<N;i++)if(d[i])ordem.push(i);ordem.sort((a,b)=>d[b]-d[a]);
+const raio=new Float32Array(N);let z=new Float32Array(N);
+for(const i of ordem){let r=d[i];for(const o of[-1,1,-w,w,-w-1,-w+1,w-1,w+1])if(d[i+o]>d[i])r=Math.max(r,raio[i+o]);raio[i]=r;z[i]=Math.sqrt(d[i]*(2*r-d[i]))}
+for(let p=0;p<12;p++){const n=z.slice();for(const i of ordem)n[i]=(z[i]*4+z[i-1]+z[i+1]+z[i-w]+z[i+w])/8;z=n}
+const costas=new Int32Array(N).fill(-1),f2=[];for(let i=0;i<N;i++)if(m[i]&&d[i]<=5){costas[i]=i;if(viz(i).some(j=>d[j]>5))f2.push(i)}
+for(let q=0;q<f2.length;q++){const i=f2[q];for(const j of viz(i))if(m[j]&&costas[j]<0){costas[j]=costas[i];f2.push(j)}}
+const pos=[],cor=[],ix=[],S=8/Math.max(w,h);
+for(const lado of[1,-1]){const id=new Int32Array(N).fill(-1);
+const v=i=>{if(id[i]<0){id[i]=pos.length/3;pos.push((i%w-w/2)*S,(h-(i/w|0))*S,lado*z[i]*S);const o=(lado<0&&costas[i]>=0?costas[i]:i)*4;cor.push(px[o]/255,px[o+1]/255,px[o+2]/255)}return id[i]};
+for(let i=0;i<N-w-1;i++){const a=i,b=i+1,e=i+w,f=i+w+1;if(!Q[i])continue;const q=[v(a),v(e),v(b),v(e),v(f),v(b)];if(lado<0)q.reverse();ix.push(...q)}}
+if(!ix.length){alert('Não achei um personagem nessa imagem. Use um PNG com fundo transparente.');return}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(cor,3));g.setIndex(ix);
+clear();model.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true})));ry=0;rx=.1;dist=14}
+
+const liso=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2*t)};
+function gira(p,py,pz,a){const y=p[1]-py,z=p[2]-pz,c=Math.cos(a),s=Math.sin(a);p[1]=py+y*c-z*s;p[2]=pz+y*s+z*c}
+const R=(acao,segundos,camera_angulo,camera_distancia,ceu)=>({acao,segundos,camera_angulo,camera_distancia,ceu});
+let rot=[R('andar',8,-40,19,'dia'),R('olhar',4,35,13,'dia'),R('acenar',4,-25,13,'tarde'),R('pular',4,15,17,'noite'),R('comemorar',4,0,21,'noite')];
+const total=()=>rot.reduce((n,c)=>n+Number(c.segundos),0),CEUS={dia:0x8fd0ff,tarde:0xff9a6b,noite:0x1b1f55};
+function estado(t){const E={andar:0,olhar:0,acenar:0,pular:0,comemorar:0,parado:0,pulo:0,ang:0,d:18,cor:new THREE.Color(CEUS.dia),festa:0};
+const passos=rot.reduce((n,c)=>n+(c.acao==='andar'?+c.segundos:0),0);let ini=0,andou=0,ang=0,d=18,cor=CEUS.dia;
+for(const c of rot){const fim=ini+Number(c.segundos);if(c.acao==='andar')andou+=Math.max(0,Math.min(t,fim)-ini);
+const a2=c.camera_angulo===undefined?ang:c.camera_angulo*Math.PI/180,d2=Math.max(8,Math.min(30,c.camera_distancia||d)),cor2=CEUS[c.ceu]||cor;
+if(t>=ini){const k=liso(ini,ini+1.5,t);E.ang=ang+(a2-ang)*k;E.d=d+(d2-d)*k;E.cor.setHex(cor).lerp(new THREE.Color(cor2),k)}
+if(t>=ini&&t<fim){E[c.acao]=liso(ini,ini+.5,t)*(1-liso(fim-.5,fim,t));if(c.acao==='pular')E.pulo=Math.abs(Math.sin((t-ini)*Math.PI))*1.4*E.pular}
+ini=fim;ang=a2;d=d2;cor=cor2}
+E.z=passos?-6+8*andou/passos:0;return E}
+function pose(t,E){
+const{x0,x1,y0,y1}=caixa,A=y1-y0,L=x1-x0,cx=(x0+x1)/2,at=boneco.geometry.attributes.position,out=at.array;
+const pesc=y0+A*$('pesc').value/100,quad=y0+A*$('quad').value/100;
+const anda=E.andar,olha=E.olhar,acena=E.acenar,festa=E.comemorar,passo=Math.sin(t*6)*anda;
+for(let i=0;i<base.length;i+=3){const p=[base[i],base[i+1],base[i+2]],lado=p[0]<cx?-1:1,dx=Math.abs(p[0]-cx)/L;
+const perna=1-liso(quad-A*.08,quad,p[1]);if(perna){const k=liso(0,.04,dx)*perna;gira(p,quad,0,passo*lado*.45*k)}
+const braco=liso(.19,.27,dx)*liso(quad-A*.06,quad,p[1])*(1-liso(pesc-A*.05,pesc,p[1]));
+if(braco){gira(p,pesc-A*.05,0,-passo*lado*.5*braco);const up=((lado>0?acena:0)+festa)*braco;if(up){const ox=cx+lado*L*.17,oy=pesc-A*.04,a=lado*up*(1.9+Math.sin(t*9)*.3),x=p[0]-ox,y=p[1]-oy;p[0]=ox+x*Math.cos(a)-y*Math.sin(a);p[1]=oy+x*Math.sin(a)+y*Math.cos(a)}}
+const cab=liso(pesc-A*.02,pesc+A*.04,p[1]);if(cab){const a=Math.sin(t*1.6)*.5*olha*cab,x=p[0]-cx,z=p[2];p[0]=cx+x*Math.cos(a)+z*Math.sin(a);p[2]=z*Math.cos(a)-x*Math.sin(a);gira(p,pesc,0,Math.sin(t*2)*.04*cab)}
+out[i]=p[0];out[i+1]=p[1];out[i+2]=p[2]}
+at.needsUpdate=true}
+function quadro(t){
+const E=estado(t),z=E.z;pose(t,E);
+model.position.set(0,E.pulo+Math.abs(Math.cos(t*6))*.12*E.andar-caixa.y0,z);sombra.position.z=z;sombra.scale.setScalar(1-E.pulo*.3);
+sc.background.copy(E.cor);sc.fog.color.copy(E.cor);const luz=Math.max(.65,Math.min(1,E.cor.r+.4));boneco.material.color.setRGB(1,.5+luz*.5,luz);
+cam.position.set(Math.sin(E.ang)*E.d,5,z+Math.cos(E.ang)*E.d);cam.lookAt(0,4,z);
+confete.forEach((o,i)=>{const[x,y,cz]=o.userData;o.visible=E.comemorar>0;o.position.set(x+Math.sin(t*2+i)*.3,((y-t*2.5)%9+9)%9,cz+z);o.rotation.set(t*3+i,t*2,i)});
+veu.material.opacity=Math.max(1-liso(0,1.2,t),liso(total()-1,total(),t));r.render(sc,cam)}
+let ini=null,rec=null;
+function loop(){if(ini!==null){const t=Math.min(total(),(performance.now()-ini)/1000);quadro(t);if(t>=total()){ini=null;if(rec){rec.stop();rec=null}return}requestAnimationFrame(loop)}}
+function tocar(gravar){if(!boneco){alert('Escolha primeiro a imagem do personagem.');return}if(ini!==null)return;
+if(gravar){const tipo=['video/mp4;codecs=avc1','video/mp4','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));if(!tipo){alert('Este navegador não grava vídeo. Abra no Chrome atualizado.');return}
+const partes=[];rec=new MediaRecorder(cv.captureStream(30),{mimeType:tipo,videoBitsPerSecond:6e6});rec.ondataavailable=e=>partes.push(e.data);
+rec.onstop=()=>{const a=$('baixar');a.href=URL.createObjectURL(new Blob(partes,{type:tipo}));a.download='animacao.'+(tipo.includes('mp4')?'mp4':'webm');a.textContent='Baixar '+a.download;a.hidden=false};rec.start()}
+ini=performance.now();loop()}
+setInterval(async()=>{const k=localStorage.getItem('sala');if(!k||ini!==null||document.hidden)return;try{const j=await(await fetch('/cena?sala='+k)).json();if(j.roteiro)rot=j.roteiro;if(j.pecas.length){cenario.children.slice().forEach(o=>cenario.remove(o));j.pecas.forEach(peca)}}catch{}},5000);
+$('ver').onclick=()=>tocar(false);$('gravar').onclick=()=>tocar(true);
+$('img').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{inflar(i);boneco=model.children[0];base=boneco.geometry.attributes.position.array.slice();boneco.frustumCulled=false;
+caixa={x0:1e9,x1:-1e9,y0:1e9,y1:-1e9};for(let k=0;k<base.length;k+=3){caixa.x0=Math.min(caixa.x0,base[k]);caixa.x1=Math.max(caixa.x1,base[k]);caixa.y0=Math.min(caixa.y0,base[k+1]);caixa.y1=Math.max(caixa.y1,base[k+1])}quadro(8)};i.src=URL.createObjectURL(f)};
+</script></body></html>

@@ -2,6 +2,7 @@ import { getStore } from '@netlify/blobs';
 const vec={type:'array',items:{type:'number'},minItems:3,maxItems:3};
 const tools=[
 {name:'criar_modelo',description:'Cria personagem, cenário ou objeto 3D com peças. Y é para cima, o chão é y=0, área de cerca de 14x14, rotação em graus. Substitui a cena, a menos que somar=true.',inputSchema:{type:'object',properties:{somar:{type:'boolean'},pecas:{type:'array',items:{type:'object',properties:{forma:{enum:['caixa','esfera','cilindro','cone']},cor:{type:'string',description:'#rrggbb'},posicao:vec,tamanho:vec,rotacao:vec},required:['forma','posicao','tamanho']}}},required:['pecas']}},
+{name:'criar_animacao',description:'Define o roteiro da animação do personagem que o usuário carregou na página /animacao.html. As cenas tocam em sequência; o ideal é de 20 a 30 segundos no total. O usuário toca em Ver ou Gravar na página.',inputSchema:{type:'object',properties:{cenas:{type:'array',maxItems:20,items:{type:'object',properties:{acao:{enum:['andar','olhar','acenar','pular','comemorar','parado']},segundos:{type:'number',minimum:1,maximum:15},camera_angulo:{type:'number',description:'graus ao redor do personagem, 0 é de frente'},camera_distancia:{type:'number',description:'8 (perto) a 30 (longe)'},ceu:{enum:['dia','tarde','noite']}},required:['acao','segundos']}}},required:['cenas']}},
 {name:'ver_cena',description:'Retorna as peças da cena atual.',inputSchema:{type:'object',properties:{}}}];
 export default async (req) => {
   const url = new URL(req.url), sala = url.searchParams.get('sala') || '';
@@ -25,8 +26,12 @@ export default async (req) => {
     if (name === 'ver_cena') return text(JSON.stringify(cena.pecas));
     if (name === 'criar_modelo' && Array.isArray(a.pecas) && a.pecas.every((p) => p && typeof p === 'object')) {
       const pecas = (a.somar ? cena.pecas : []).concat(a.pecas).slice(0, 3000);
-      await store.setJSON(sala, { versao: Date.now(), pecas });
+      await store.setJSON(sala, { ...cena, versao: Date.now(), pecas });
       return text(`Cena com ${pecas.length} peças.`);
+    }
+    if (name === 'criar_animacao' && Array.isArray(a.cenas) && a.cenas.length && a.cenas.length <= 20 && a.cenas.every((c) => c && c.segundos >= 1 && c.segundos <= 15)) {
+      await store.setJSON(sala, { ...cena, roteiro: a.cenas });
+      return text('Roteiro salvo. Peça ao usuário para abrir /animacao.html e tocar em Ver animação.');
     }
     return text('Ferramenta ou argumentos inválidos.', true);
   }

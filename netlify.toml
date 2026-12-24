@@ -1,4 +1,4 @@
 [build]
-  command = "mkdir -p public fn && cp index.html public/ && cp mcp.mjs fn/"
+  command = "mkdir -p public fn && cp *.html public/ && cp mcp.mjs fn/"
   publish = "public"
   functions = "fn"
