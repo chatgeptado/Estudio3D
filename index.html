@@ -1,0 +1,62 @@
+<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Estúdio 3D</title>
+<meta name="claude:search" content="Estúdio para criar modelos 3D de personagens e cenários: transforme uma imagem em relevo de blocos, gire o modelo e exporte em OBJ. Visual com palco azul cobalto.">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400;12..96,800&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#eef1fa;--card:#fff;--ink:#141a3c;--stage:#2337c6;--coral:#ff6b57;color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10142e;--card:#1b2147;--ink:#eef1fa;--stage:#1a2895;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10142e;--card:#1b2147;--ink:#eef1fa;--stage:#1a2895;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 'Bricolage Grotesque',system-ui,sans-serif}
+main{max-width:1100px;margin:auto;padding:20px;display:grid;gap:16px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+header{grid-column:1/-1}h1{font-size:clamp(2.2rem,7vw,4rem);line-height:1;margin:8px 0}
+#stage{background:var(--stage);border-radius:28px;min-height:440px;height:68vh;touch-action:none;cursor:grab;overflow:hidden}
+canvas{display:block}aside{display:flex;flex-direction:column;gap:10px}
+button,.file{font:inherit;font-weight:800;border:2px solid var(--ink);background:var(--card);color:var(--ink);border-radius:14px;padding:12px;cursor:pointer;text-align:center}
+.file{background:var(--coral);color:#141a3c;border-color:var(--coral)}
+button:focus-visible,.file:focus-within{outline:3px solid #ffc933;outline-offset:2px}
+input[type=file]{position:absolute;opacity:0;width:1px}
+code{display:block;background:var(--card);padding:10px;border-radius:10px;overflow-x:auto;font-size:13px;white-space:nowrap}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#stage{height:55vh;min-height:320px}}
+</style></head><body><main>
+<header><h1>Do desenho ao 3D</h1><div>Envie uma imagem ou peça para uma IA montar seu personagem ou cenário.</div></header>
+<div id="stage" aria-label="Visualização 3D, arraste para girar"></div>
+<aside>
+<label class="file">Transformar imagem em 3D<input type="file" id="img" accept="image/*"></label>
+<button data-d="heroi">Ver personagem exemplo</button>
+<button data-d="vila">Ver cenário exemplo</button>
+<button id="exp" hidden>Exportar OBJ</button>
+<h2>Conectar uma IA</h2><div id="status">Publique no Netlify para ativar o MCP.</div>
+<code id="url">o endereço aparece aqui</code>
+</aside></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const el=document.getElementById('stage'),sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(40,1,.1,500),r=new THREE.WebGLRenderer({antialias:true,alpha:true});
+r.setPixelRatio(Math.min(devicePixelRatio,2));el.appendChild(r.domElement);
+sc.add(new THREE.HemisphereLight(0xffffff,0x334488,.8));const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(5,10,7);sc.add(sun);
+const world=new THREE.Group(),model=new THREE.Group(),grid=new THREE.GridHelper(20,20,0x9fb0ff,0x5468e0);world.add(grid,model);sc.add(world);
+let ry=.5,rx=.35,dist=16,drag=null;
+el.onpointerdown=e=>{drag=[e.clientX,e.clientY];el.setPointerCapture(e.pointerId)};
+el.onpointerup=el.onpointercancel=()=>drag=null;
+el.onpointermove=e=>{if(!drag)return;ry+=(e.clientX-drag[0])*.01;rx=Math.max(0,Math.min(1.4,rx+(e.clientY-drag[1])*.01));drag=[e.clientX,e.clientY]};
+el.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(6,Math.min(50,dist+e.deltaY*.02))},{passive:false});
+function loop(){const w=el.clientWidth,h=el.clientHeight;r.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();const d=dist*Math.max(1,h/w);cam.position.set(0,3+Math.sin(rx)*d,Math.cos(rx)*d);cam.lookAt(0,3,0);world.rotation.y=ry;r.render(sc,cam);requestAnimationFrame(loop)}
+const geo={caixa:()=>new THREE.BoxGeometry(1,1,1),esfera:()=>new THREE.SphereGeometry(.5,24,16),cilindro:()=>new THREE.CylinderGeometry(.5,.5,1,24),cone:()=>new THREE.ConeGeometry(.5,1,24)};
+function clear(){while(model.children.length){const m=model.children.pop();m.geometry.dispose();m.material.dispose();m.parent=null}}
+function add(p){const m=new THREE.Mesh((geo[p.forma]||geo.caixa)(),new THREE.MeshStandardMaterial({color:p.cor||'#cccccc'}));m.position.fromArray(p.posicao||[0,0,0]);m.scale.fromArray(p.tamanho||[1,1,1]);m.rotation.fromArray((p.rotacao||[0,0,0]).map(v=>v*Math.PI/180));model.add(m)}
+const P=(forma,cor,posicao,tamanho)=>({forma,cor,posicao,tamanho});
+const demos={heroi:[P('cilindro','#141a3c',[-.6,1,0],[.8,2,.8]),P('cilindro','#141a3c',[.6,1,0],[.8,2,.8]),P('caixa','#ff6b57',[0,3.2,0],[2.4,2.4,1.4]),P('esfera','#f2bd94',[0,5.5,0],[2.3,2.3,2.3]),P('cone','#ffc933',[0,7,0],[2,1.4,2]),P('esfera','#141a3c',[-.4,5.6,1.1],[.3,.3,.3]),P('esfera','#141a3c',[.4,5.6,1.1],[.3,.3,.3]),P('caixa','#ff6b57',[-1.6,3.3,0],[.6,2,.6]),P('caixa','#ff6b57',[1.6,3.3,0],[.6,2,.6])],
+vila:[P('caixa','#5cbf72',[0,.1,0],[14,.2,14]),...[[-3,0,'#ffe2b8'],[3,-2,'#ffffff'],[1,4,'#ffc933']].flatMap(([x,z,c])=>[P('caixa',c,[x,1.2,z],[2.5,2.2,2.5]),P('cone','#ff6b57',[x,3.1,z],[3.8,1.6,3.8])]),...[[-5,4],[5,3],[-1,-5]].flatMap(([x,z])=>[P('cilindro','#7a4b32',[x,.8,z],[.5,1.4,.5]),P('esfera','#2e8b57',[x,2.2,z],[2,2,2])])]};
+const show=list=>{clear();list.forEach(add)};
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{version=-1;show(demos[b.dataset.d])});
+document.getElementById('img').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const k=48/Math.max(i.width,i.height),w=Math.max(1,Math.round(i.width*k)),h=Math.max(1,Math.round(i.height*k)),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(i,0,0,w,h);const d=x.getImageData(0,0,w,h).data,s=8/Math.max(w,h);clear();for(let y=0;y<h;y++)for(let u=0;u<w;u++){const n=(y*w+u)*4;if(d[n+3]<128)continue;const l=(d[n]+d[n+1]+d[n+2])/765;add(P('caixa',`rgb(${d[n]},${d[n+1]},${d[n+2]})`,[(u-w/2)*s,(h-y)*s,0],[s,s,.3+l*1.2]))}URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
+document.getElementById('exp').onclick=()=>{let o='mtllib modelo.mtl\n',mt='',off=1;model.updateMatrix();model.children.forEach((m,k)=>{m.updateMatrix();const g=m.geometry.clone().applyMatrix4(m.matrix),p=g.attributes.position,c=m.material.color;mt+=`newmtl m${k}\nKd ${c.r} ${c.g} ${c.b}\n`;o+=`usemtl m${k}\n`;for(let i=0;i<p.count;i++)o+=`v ${p.getX(i)} ${p.getY(i)} ${p.getZ(i)}\n`;const ix=g.index.array;for(let i=0;i<ix.length;i+=3)o+=`f ${ix[i]+off} ${ix[i+1]+off} ${ix[i+2]+off}\n`;off+=p.count});for(const [n,t] of [['modelo.obj',o],['modelo.mtl',mt]]){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()}};
+let version=0;show(demos.heroi);loop();
+if(location.protocol.startsWith('http')){
+let sala='';try{sala=localStorage.getItem('sala')||''}catch{}
+if(!sala){sala=crypto.randomUUID();try{localStorage.setItem('sala',sala)}catch{}}
+document.getElementById('exp').hidden=false;
+document.getElementById('url').textContent=location.origin+'/mcp?sala='+sala;
+document.getElementById('status').textContent='Adicione este endereço na sua IA como servidor MCP. Não compartilhe: quem tiver o link pode mudar sua cena.';
+const ver=async()=>{if(!document.hidden)try{const s=await(await fetch('/cena?sala='+sala)).json();if(s.versao&&s.versao!==version){version=s.versao;show(s.pecas)}}catch{}setTimeout(ver,4000)};ver()}
+</script></body></html>
