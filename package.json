@@ -1,1 +1,1 @@
-{"type":"module","dependencies":{"@netlify/blobs":"^8.1.0"}}
+{"type":"module","dependencies":{"@netlify/blobs":"^8.1.0","h264-mp4-encoder":"1.0.12"}}
