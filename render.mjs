@@ -1,5 +1,6 @@
 import { deflateSync } from 'node:zlib';
-export const W = 360, H = 640, FPS = 12;
+import { motor, pose, torso } from './motor.js';
+export const W = 360, H = 640;
 const { sin, cos, max, min, abs, PI } = Math;
 function malha(forma) {
   const T = [];
@@ -26,23 +27,6 @@ const gira = ([x,y,z], [a,b,c]) => {
 };
 const vec = (a, d) => [0,1,2].map((i) => Number.isFinite(+a?.[i]) ? +a[i] : d);
 const rgb = (s, d = [204,204,204]) => /^#[0-9a-f]{6}$/i.test(s) ? [1,3,5].map((i) => parseInt(s.slice(i, i+2), 16)) : d;
-const CEUS = { dia: [143,208,255], tarde: [255,154,107], noite: [27,31,85] };
-const liso = (a,b,v) => { const t = max(0, min(1, (v-a)/(b-a))); return t*t*(3-2*t); };
-function estado(rot, t) {
-  const E = { andar:0, olhar:0, acenar:0, comemorar:0, pular:0, pulo:0, ang:0, d:18, cor:CEUS.dia };
-  const passos = rot.reduce((n,c) => n + (c.acao === 'andar' ? +c.segundos : 0), 0);
-  let ini = 0, andou = 0, ang = 0, d = 18, cor = CEUS.dia;
-  for (const c of rot) {
-    const fim = ini + +c.segundos;
-    const a2 = Number.isFinite(c.camera_angulo) ? c.camera_angulo*PI/180 : ang, d2 = max(8, min(30, c.camera_distancia || d)), c2 = CEUS[c.ceu] || cor;
-    if (c.acao === 'andar') andou += max(0, min(t,fim) - ini);
-    if (t >= ini) { const k = liso(ini, ini+1.5, t); E.ang = ang+(a2-ang)*k; E.d = d+(d2-d)*k; E.cor = cor.map((v,i) => v+(c2[i]-v)*k); }
-    if (t >= ini && t < fim) { E[c.acao] = liso(ini,ini+.5,t)*(1-liso(fim-.5,fim,t)); if (c.acao === 'pular') E.pulo = abs(sin((t-ini)*PI))*1.4*E.pular; }
-    ini = fim; ang = a2; d = d2; cor = c2;
-  }
-  E.z = passos ? -6 + 8*andou/passos : 0;
-  return E;
-}
 export function preparar(pecas) {
   const lista = pecas.slice(0, 400).map((p) => {
     const s = vec(p.tamanho,1), r = vec(p.rotacao,0).map((v) => v*PI/180), o = vec(p.posicao,0);
@@ -55,13 +39,18 @@ export function preparar(pecas) {
     chao = min(chao, v[1]);
   }
   for (const [n,j] of Object.entries(juntas)) j.p = [(j.a[0]+j.b[0])/2, n === 'cabeca' ? j.a[1] : j.b[1], (j.a[2]+j.b[2])/2];
-  return { lista, juntas, chao: chao === Infinity ? 0 : chao };
+  const pernas = Object.entries(juntas).filter(([n]) => n.startsWith('perna')).map(([,j]) => j.p[1]);
+  return { lista, juntas, quadril: pernas.length ? max(...pernas) : (juntas.corpo?.a[1] ?? 0), chao: chao === Infinity ? 0 : chao };
 }
-export function quadro(cena, rot, t) {
-  const E = estado(rot, t), img = Buffer.alloc(W*H*4), prof = new Float32Array(W*H);
+const telas = {};
+export function quadro(cena, anim, t, W = 360, H = 640) {
+  const E = anim(t), tela = telas[W] ||= { img: Buffer.alloc(W*H*4), prof: new Float32Array(W*H) }, { img, prof } = tela;
+  prof.fill(0);
   const f = H/2/Math.tan(22.5*PI/180), olho = [sin(E.ang)*E.d, 5, E.z+cos(E.ang)*E.d];
-  const inc = Math.atan2(1, E.d), noite = E.cor[0] < 120 ? .75 : 1, horizonte = H/2 - f*Math.tan(inc);
-  for (let y = 0, i = 0; y < H; y++) { const c = y < horizonte ? E.cor : [79,157,105].map((v) => v*noite); for (let x = 0; x < W; x++, i += 4) { img[i]=c[0]; img[i+1]=c[1]; img[i+2]=c[2]; img[i+3]=255; } }
+  const inc = Math.atan2(1, E.d), noite = max(.75, min(1, .75 + (E.cor[0]-27)/400)), horizonte = max(0, min(H, Math.ceil(H/2 - f*Math.tan(inc))));
+  const linha = (c) => Buffer.alloc(W*4, Buffer.from([...c, 255]));
+  const ceu = linha(E.cor), solo = linha([79,157,105].map((v) => v*noite));
+  for (let y = 0; y < H; y++) (y < horizonte ? ceu : solo).copy(img, y*W*4);
   const proj = (p) => {
     const [x,y,z] = gira([p[0]-olho[0],p[1]-olho[1],p[2]-olho[2]], [0,-E.ang,0]);
     const yv = y*cos(inc)-z*sin(inc), zv = -(y*sin(inc)+z*cos(inc));
@@ -79,17 +68,17 @@ export function quadro(cena, rot, t) {
     }
   }
   for (let i = 0; i < 16; i++) tri([[0,0,E.z],[1.6*cos(i*PI/8),0,E.z+1.6*sin(i*PI/8)],[1.6*cos((i+1)*PI/8),0,E.z+1.6*sin((i+1)*PI/8)]], [55,105,75].map((v) => v*noite), true);
-  const passo = sin(t*6)*E.andar, sobe = E.pulo + abs(cos(t*6))*.12*E.andar - cena.chao;
+  const sobe = max(0, E.pulo) + (1 - cos(2*E.fase))*.06*E.andar - cena.chao, agacha = min(0, E.pulo) + .02*sin(t*1.7), tr = torso(E, t), eixo = [0, cena.quadril, 0];
   for (const p of cena.lista) {
-    const j = p.parte && cena.juntas[p.parte]; let r = [0,0,0];
-    if (j) {
-      const lado = j.p[0] < 0 ? -1 : 1;
-      if (p.parte.startsWith('perna')) r = [passo*lado*.5,0,0];
-      if (p.parte.startsWith('braco')) r = [-passo*lado*.6, 0, lado*((lado > 0 ? E.acenar : 0)+E.comemorar)*(2.3+sin(t*9)*.3)];
-      if (p.parte === 'cabeca') r = [0, sin(t*1.6)*.6*E.olhar, sin(t*2)*.04];
-    }
+    const j = p.parte && cena.juntas[p.parte], alto = j && !p.parte.startsWith('perna');
+    const rj = j ? pose(p.parte, j.p[0] < 0 ? -1 : 1, E, t) : [0,0,0];
     for (const T of p.T) {
-      const P = T.map((v) => { if (!p.parte) return [v[0],v[1],v[2]-11]; const q = gira(v.map((x,i) => x-j.p[i]), r); return [q[0]+j.p[0], q[1]+j.p[1]+sobe, q[2]+j.p[2]+E.z]; });
+      const P = T.map((v) => {
+        if (!p.parte) return [v[0],v[1],v[2]-11];
+        let q = gira(v.map((x,i) => x-j.p[i]), rj).map((x,i) => x+j.p[i]);
+        if (alto) q = gira(q.map((x,i) => x-eixo[i]), tr).map((x,i) => x+eixo[i]);
+        return [q[0], q[1]+sobe+(alto ? agacha : 0), q[2]+E.z];
+      });
       const [a,b,c] = P, u = b.map((x,i) => x-a[i]), v = c.map((x,i) => x-a[i]);
       let n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
       const m = Math.hypot(...n) || 1, s = n.reduce((q,x,i) => q+x*(olho[i]-a[i]), 0) < 0 ? -1 : 1;
@@ -97,18 +86,21 @@ export function quadro(cena, rot, t) {
       tri(P, p.cor.map((x) => min(255, x*luz)));
     }
   }
-  if (E.comemorar > 0) for (let i = 0; i < 120; i++) {
+  if (E.comemorar > .001) for (let i = 0; i < 120; i++) {
     const x = (i*5.3)%12-6, y = (((i*3.7-t*2.5)%9)+9)%9, z = E.z+(i*2.9)%6-3, c = [[255,107,87],[255,201,51],[255,255,255]][i%3];
-    tri([[x,y,z],[x+.2,y,z],[x,y+.3,z]], c);
+    const q = E.comemorar, a = t*3+i;
+    tri([[x,y,z],[x+.2*q*cos(a),y,z],[x,y+.3*q,z+.2*q*sin(a)]], c);
   }
-  const total = rot.reduce((n,c) => n + +c.segundos, 0), veu = min(liso(0,.6,t+.15), 1-liso(total-.8,total,t));
-  if (veu < 1) for (let i = 0; i < img.length; i++) if (i%4 !== 3) img[i] *= veu;
+  const suave = (x) => max(0, min(1, x)), veu = min(suave((t+.1)/.6), suave((E.total-t)/.8));
+  if (veu < 1) for (let i = 0; i < img.length; i += 4) { img[i] *= veu; img[i+1] *= veu; img[i+2] *= veu; }
   return img;
 }
 const crc = (b) => { let c = ~0; for (const x of b) { c ^= x; for (let k = 0; k < 8; k++) c = (c>>>1) ^ (0xedb88320 & -(c&1)); } return (~c)>>>0; };
 export function png(rgba) {
+  const W = 360, H = 640;
   const bloco = (tipo, d) => { const t = Buffer.concat([Buffer.from(tipo), d]), o = Buffer.alloc(t.length+8); o.writeUInt32BE(d.length,0); t.copy(o,4); o.writeUInt32BE(crc(t), t.length+4); return o; };
   const h = Buffer.alloc(13); h.writeUInt32BE(W,0); h.writeUInt32BE(H,4); h[8]=8; h[9]=6;
   const cru = Buffer.alloc((W*4+1)*H); for (let y = 0; y < H; y++) rgba.copy(cru, y*(W*4+1)+1, y*W*4, (y+1)*W*4);
   return Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), bloco('IHDR',h), bloco('IDAT',deflateSync(cru)), bloco('IEND',Buffer.alloc(0))]);
 }
+export { motor };

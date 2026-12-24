@@ -1,5 +1,5 @@
 [build]
-  command = "mkdir -p public fn && cp *.html public/ && cp mcp.mjs fn/"
+  command = "mkdir -p public fn && cp *.html motor.js public/ && cp mcp.mjs exportar.mjs fn/"
   publish = "public"
   functions = "fn"
 

@@ -5,7 +5,8 @@
 <label>Altura do pescoço<input id="pesc" type="range" min="40" max="75" value="58"></label>
 <label>Altura do quadril<input id="quad" type="range" min="20" max="50" value="36"></label>
 <button id="ver">Ver animação</button><button id="gravar">Gravar vídeo</button><a id="baixar" hidden></a>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script><script type="module">
+import { motor, pose as junta } from './motor.js';
 const $=i=>document.getElementById(i),cv=$('c'),r=new THREE.WebGLRenderer({canvas:cv,antialias:true,preserveDrawingBuffer:true});r.setSize(720,1280,false);
 const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(45,720/1280,.1,300);sc.background=new THREE.Color();sc.fog=new THREE.Fog(0,30,70);sc.add(cam);
 const hemi=new THREE.HemisphereLight(0xffffff,0x445577,.8),sol=new THREE.DirectionalLight(0xffffff,.6);sol.position.set(5,10,7);sc.add(hemi,sol);
@@ -49,19 +50,12 @@ const liso=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2
 function gira(p,py,pz,a){const y=p[1]-py,z=p[2]-pz,c=Math.cos(a),s=Math.sin(a);p[1]=py+y*c-z*s;p[2]=pz+y*s+z*c}
 const R=(acao,segundos,camera_angulo,camera_distancia,ceu)=>({acao,segundos,camera_angulo,camera_distancia,ceu});
 let rot=[R('andar',8,-40,19,'dia'),R('olhar',4,35,13,'dia'),R('acenar',4,-25,13,'tarde'),R('pular',4,15,17,'noite'),R('comemorar',4,0,21,'noite')];
-const total=()=>rot.reduce((n,c)=>n+Number(c.segundos),0),CEUS={dia:0x8fd0ff,tarde:0xff9a6b,noite:0x1b1f55};
-function estado(t){const E={andar:0,olhar:0,acenar:0,pular:0,comemorar:0,parado:0,pulo:0,ang:0,d:18,cor:new THREE.Color(CEUS.dia),festa:0};
-const passos=rot.reduce((n,c)=>n+(c.acao==='andar'?+c.segundos:0),0);let ini=0,andou=0,ang=0,d=18,cor=CEUS.dia;
-for(const c of rot){const fim=ini+Number(c.segundos);if(c.acao==='andar')andou+=Math.max(0,Math.min(t,fim)-ini);
-const a2=c.camera_angulo===undefined?ang:c.camera_angulo*Math.PI/180,d2=Math.max(8,Math.min(30,c.camera_distancia||d)),cor2=CEUS[c.ceu]||cor;
-if(t>=ini){const k=liso(ini,ini+1.5,t);E.ang=ang+(a2-ang)*k;E.d=d+(d2-d)*k;E.cor.setHex(cor).lerp(new THREE.Color(cor2),k)}
-if(t>=ini&&t<fim){E[c.acao]=liso(ini,ini+.5,t)*(1-liso(fim-.5,fim,t));if(c.acao==='pular')E.pulo=Math.abs(Math.sin((t-ini)*Math.PI))*1.4*E.pular}
-ini=fim;ang=a2;d=d2;cor=cor2}
-E.z=passos?-6+8*andou/passos:0;return E}
+const total=()=>rot.reduce((n,c)=>n+Number(c.segundos),0);let M,Mr;
+function estado(t){if(Mr!==rot){Mr=rot;M=motor(rot)}const E=M(t);E.cor=new THREE.Color(E.cor[0]/255,E.cor[1]/255,E.cor[2]/255);return E}
 function pose(t,E){
 const{x0,x1,y0,y1}=caixa,A=y1-y0,L=x1-x0,cx=(x0+x1)/2,at=boneco.geometry.attributes.position,out=at.array;
 const pesc=y0+A*$('pesc').value/100,quad=y0+A*$('quad').value/100;
-const anda=E.andar,olha=E.olhar,acena=E.acenar,festa=E.comemorar,passo=Math.sin(t*6)*anda;
+const anda=E.andar,olha=E.olhar,acena=E.acenar,festa=E.comemorar,passo=Math.sin(E.fase)*anda;
 for(let i=0;i<base.length;i+=3){const p=[base[i],base[i+1],base[i+2]],lado=p[0]<cx?-1:1,dx=Math.abs(p[0]-cx)/L;
 const perna=1-liso(quad-A*.08,quad,p[1]);if(perna){const k=liso(0,.04,dx)*perna;gira(p,quad,0,passo*lado*.45*k)}
 const braco=liso(.19,.27,dx)*liso(quad-A*.06,quad,p[1])*(1-liso(pesc-A*.05,pesc,p[1]));
@@ -75,13 +69,10 @@ if(!partes.length){if(juntas){clear();juntas=null;boneco=null}return}
 clear();juntas={};for(const nome of new Set(partes.map(p=>p.parte))){const g=new THREE.Group();partes.filter(p=>p.parte===nome).forEach(p=>{peca(p);g.add(cenario.children[cenario.children.length-1])});
 const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),y=nome==='cabeca'?b.min.y:b.max.y;g.children.forEach(o=>{o.position.x-=c.x;o.position.y-=y;o.position.z-=c.z});g.position.set(c.x,y,c.z);g.userData.x=c.x;model.add(g);juntas[nome]=g}
 model.position.set(0,0,0);const tudo=new THREE.Box3().setFromObject(model);caixa={y0:tudo.min.y};boneco=model}
-function mexer(t,E){const passo=Math.sin(t*6)*E.andar;for(const[nome,g]of Object.entries(juntas)){const lado=g.userData.x<0?-1:1;g.rotation.set(0,0,0);
-if(nome.startsWith('perna'))g.rotation.x=passo*lado*.5;
-if(nome.startsWith('braco')){g.rotation.x=-passo*lado*.6;g.rotation.z=lado*((lado>0?E.acenar:0)+E.comemorar)*(2.3+Math.sin(t*9)*.3)}
-if(nome==='cabeca'){g.rotation.y=Math.sin(t*1.6)*.6*E.olhar;g.rotation.z=Math.sin(t*2)*.04}}}
+function mexer(t,E){for(const[nome,g]of Object.entries(juntas))g.rotation.set(...junta(nome,g.userData.x<0?-1:1,E,t))}
 function quadro(t){
 const E=estado(t),z=E.z;juntas?mexer(t,E):pose(t,E);
-model.position.set(0,E.pulo+Math.abs(Math.cos(t*6))*.12*E.andar-caixa.y0,z);sombra.position.z=z;sombra.scale.setScalar(1-E.pulo*.3);
+model.position.set(0,E.pulo+(1-Math.cos(2*E.fase))*.06*E.andar-caixa.y0,z);sombra.position.z=z;sombra.scale.setScalar(1-E.pulo*.3);
 sc.background.copy(E.cor);sc.fog.color.copy(E.cor);const luz=Math.max(.65,Math.min(1,E.cor.r+.4));if(!juntas)boneco.material.color.setRGB(1,.5+luz*.5,luz);
 cam.position.set(Math.sin(E.ang)*E.d,5,z+Math.cos(E.ang)*E.d);cam.lookAt(0,4,z);
 confete.forEach((o,i)=>{const[x,y,cz]=o.userData;o.visible=E.comemorar>0;o.position.set(x+Math.sin(t*2+i)*.3,((y-t*2.5)%9+9)%9,cz+z);o.rotation.set(t*3+i,t*2,i)});
