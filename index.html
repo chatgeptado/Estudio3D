@@ -14,9 +14,7 @@ header{grid-column:1/-1}h1{font-size:clamp(2.2rem,7vw,4rem);line-height:1;margin
 canvas{display:block}aside{display:flex;flex-direction:column;gap:10px}
 button,.file{font:inherit;font-weight:800;border:2px solid var(--ink);background:var(--card);color:var(--ink);border-radius:14px;padding:12px;cursor:pointer;text-align:center}
 .file{background:var(--coral);color:#141a3c;border-color:var(--coral)}
-button:focus-visible,.file:focus-within{outline:3px solid #ffc933;outline-offset:2px}
-.g2,.g3,.g4{display:grid;gap:6px;grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
-.g2 button,.g3 button,.g4 button{padding:10px 2px;font-size:14px}button[aria-pressed=true]{background:#ffc933;color:#141a3c}
+button:focus-visible,.file:has(:focus-visible){outline:3px solid #ffc933;outline-offset:2px}
 input[type=file]{position:absolute;opacity:0;width:1px}
 code{display:block;background:var(--card);padding:10px;border-radius:10px;overflow-x:auto;font-size:13px;white-space:nowrap}
 @media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}#stage{height:48vh;min-height:300px}}
@@ -24,12 +22,6 @@ code{display:block;background:var(--card);padding:10px;border-radius:10px;overfl
 <header><h1>Do desenho ao 3D</h1><div>Envie uma imagem ou peça para uma IA montar seu personagem ou cenário.</div></header>
 <div id="stage" aria-label="Visualização 3D, arraste para girar"></div>
 <aside>
-<div class="g4"><button data-add="caixa">Caixa</button><button data-add="esfera">Esfera</button><button data-add="cilindro">Cilindro</button><button data-add="cone">Cone</button></div>
-<div id="info">Toque numa peça para editar. Arraste para girar a câmera e use dois dedos para aproximar.</div>
-<div class="g3"><button data-modo="position" aria-pressed="true">Mover</button><button data-modo="scale" aria-pressed="false">Tamanho</button><button data-modo="rotation" aria-pressed="false">Girar</button></div>
-<div class="g2"><button data-eixo="x" data-s="-1">Esquerda −</button><button data-eixo="x" data-s="1">Direita +</button><button data-eixo="y" data-s="-1">Baixo −</button><button data-eixo="y" data-s="1">Cima +</button><button data-eixo="z" data-s="-1">Fundo −</button><button data-eixo="z" data-s="1">Frente +</button></div>
-<div class="g3"><button id="dup">Duplicar</button><button id="del">Apagar</button><button id="undo">Desfazer</button></div>
-<div class="g2"><label>Cor <input type="color" id="cor" value="#ff6b57"></label><button id="novo">Limpar tudo</button></div>
 <label class="file">Transformar imagem em 3D<input type="file" id="img" accept="image/*"></label>
 <button data-d="heroi">Ver personagem exemplo</button>
 <button data-d="vila">Ver cenário exemplo</button>
@@ -43,24 +35,11 @@ const el=document.getElementById('stage'),sc=new THREE.Scene(),cam=new THREE.Per
 r.setPixelRatio(Math.min(devicePixelRatio,2));el.appendChild(r.domElement);
 sc.add(new THREE.HemisphereLight(0xffffff,0x334488,.8));const sun=new THREE.DirectionalLight(0xffffff,.6);sun.position.set(5,10,7);sc.add(sun);
 const world=new THREE.Group(),model=new THREE.Group(),grid=new THREE.GridHelper(20,20,0x9fb0ff,0x5468e0);world.add(grid,model);sc.add(world);
-let lw=0,lh=0,sel=null,modo='position',hist=[],ry=.5,rx=.35,dist=16,drag=null;
-const dedos=new Map();let andou=0,pinca=0;
-el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);dedos.set(e.pointerId,[e.clientX,e.clientY]);if(dedos.size===1)andou=0;else{andou=99;pinca=0}};
-el.onpointermove=e=>{const a=dedos.get(e.pointerId);if(!a)return;const dx=e.clientX-a[0],dy=e.clientY-a[1];dedos.set(e.pointerId,[e.clientX,e.clientY]);if(dedos.size===1){andou+=Math.abs(dx)+Math.abs(dy);ry+=dx*.01;rx=Math.max(0,Math.min(1.4,rx+dy*.01))}else{const[p,q]=[...dedos.values()],d=Math.hypot(p[0]-q[0],p[1]-q[1]);if(pinca&&d)dist=Math.max(6,Math.min(50,dist*pinca/d));pinca=d}};
-el.onpointerup=e=>{dedos.delete(e.pointerId);if(!dedos.size&&andou<8){const k=el.getBoundingClientRect(),ray=new THREE.Raycaster();ray.setFromCamera({x:(e.clientX-k.left)/k.width*2-1,y:1-(e.clientY-k.top)/k.height*2},cam);const hit=ray.intersectObjects(model.children)[0];marcar(hit?hit.object:null)}};
-el.onpointercancel=e=>dedos.delete(e.pointerId);
-function marcar(m){if(sel)sel.material.emissive.set(0);sel=m;if(m){m.material.emissive.set(0x665000);if(!m.material.vertexColors)document.getElementById('cor').value='#'+m.material.color.getHexString()}document.getElementById('info').textContent=m?'Peça selecionada. Escolha mover, tamanho ou girar.':'Toque numa peça para editar.'}
-const copia=m=>{const c=m.clone();c.material=m.material.clone();c.material.emissive.set(0);return c};
-function salvar(){hist.push(model.children.map(copia));if(hist.length>30)hist.shift()}
-const precisa=()=>{if(!sel)document.getElementById('info').textContent='Primeiro toque numa peça no palco.';return sel};
-document.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{salvar();marcar(add({forma:b.dataset.add,cor:document.getElementById('cor').value,posicao:[0,1,0],tamanho:[2,2,2]}))});
-document.querySelectorAll('[data-modo]').forEach(b=>b.onclick=()=>{modo=b.dataset.modo;document.querySelectorAll('[data-modo]').forEach(o=>o.setAttribute('aria-pressed',o===b))});
-document.querySelectorAll('[data-eixo]').forEach(b=>b.onclick=()=>{if(!precisa())return;salvar();const k=b.dataset.eixo,n=+b.dataset.s;if(modo==='position')sel.position[k]+=n*.25;else if(modo==='scale')sel.scale[k]=Math.max(.1,sel.scale[k]*(n>0?1.15:1/1.15));else sel.rotation[k]+=n*Math.PI/12});
-document.getElementById('dup').onclick=()=>{if(!precisa())return;salvar();const c=copia(sel);c.position.x+=1;model.add(c);marcar(c)};
-document.getElementById('del').onclick=()=>{if(!precisa())return;salvar();model.remove(sel);marcar(null)};
-document.getElementById('undo').onclick=()=>{const a=hist.pop();if(!a)return;marcar(null);clear();a.forEach(m=>model.add(m))};
-document.getElementById('novo').onclick=()=>{salvar();marcar(null);clear()};
-document.getElementById('cor').onchange=e=>{if(!sel||sel.material.vertexColors)return;salvar();sel.material.color.set(e.target.value)};
+let lw=0,lh=0,ry=.5,rx=.35,dist=16;
+const dedos=new Map();let pinca=0;
+el.onpointerdown=e=>{el.setPointerCapture(e.pointerId);dedos.set(e.pointerId,[e.clientX,e.clientY]);pinca=0};
+el.onpointermove=e=>{const a=dedos.get(e.pointerId);if(!a)return;const dx=e.clientX-a[0],dy=e.clientY-a[1];dedos.set(e.pointerId,[e.clientX,e.clientY]);if(dedos.size===1){ry+=dx*.01;rx=Math.max(0,Math.min(1.4,rx+dy*.01))}else{const[p,q]=[...dedos.values()],d=Math.hypot(p[0]-q[0],p[1]-q[1]);if(pinca&&d)dist=Math.max(6,Math.min(50,dist*pinca/d));pinca=d}};
+el.onpointerup=el.onpointercancel=e=>dedos.delete(e.pointerId);
 el.addEventListener('wheel',e=>{e.preventDefault();dist=Math.max(6,Math.min(50,dist+e.deltaY*.02))},{passive:false});
 function loop(){const w=el.clientWidth,h=el.clientHeight;if(w!==lw||h!==lh){lw=w;lh=h;r.setSize(w,h)}cam.aspect=w/h;cam.updateProjectionMatrix();const d=dist*Math.max(1,h/w);cam.position.set(0,3+Math.sin(rx)*d,Math.cos(rx)*d);cam.lookAt(0,3,0);world.rotation.y=ry;r.render(sc,cam);requestAnimationFrame(loop)}
 const geo={caixa:()=>new THREE.BoxGeometry(1,1,1),esfera:()=>new THREE.SphereGeometry(.5,24,16),cilindro:()=>new THREE.CylinderGeometry(.5,.5,1,24),cone:()=>new THREE.ConeGeometry(.5,1,24)};
@@ -69,8 +48,8 @@ function add(p){const m=new THREE.Mesh((geo[p.forma]||geo.caixa)(),new THREE.Mes
 const P=(forma,cor,posicao,tamanho)=>({forma,cor,posicao,tamanho});
 const demos={heroi:[P('cilindro','#141a3c',[-.6,1,0],[.8,2,.8]),P('cilindro','#141a3c',[.6,1,0],[.8,2,.8]),P('caixa','#ff6b57',[0,3.2,0],[2.4,2.4,1.4]),P('esfera','#f2bd94',[0,5.5,0],[2.3,2.3,2.3]),P('cone','#ffc933',[0,7,0],[2,1.4,2]),P('esfera','#141a3c',[-.4,5.6,1.1],[.3,.3,.3]),P('esfera','#141a3c',[.4,5.6,1.1],[.3,.3,.3]),P('caixa','#ff6b57',[-1.6,3.3,0],[.6,2,.6]),P('caixa','#ff6b57',[1.6,3.3,0],[.6,2,.6])],
 vila:[P('caixa','#5cbf72',[0,.1,0],[14,.2,14]),...[[-3,0,'#ffe2b8'],[3,-2,'#ffffff'],[1,4,'#ffc933']].flatMap(([x,z,c])=>[P('caixa',c,[x,1.2,z],[2.5,2.2,2.5]),P('cone','#ff6b57',[x,3.1,z],[3.8,1.6,3.8])]),...[[-5,4],[5,3],[-1,-5]].flatMap(([x,z])=>[P('cilindro','#7a4b32',[x,.8,z],[.5,1.4,.5]),P('esfera','#2e8b57',[x,2.2,z],[2,2,2])])]};
-const show=list=>{sel=null;clear();list.forEach(add)};
-document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{salvar();show(demos[b.dataset.d])});
+const show=list=>{clear();list.forEach(add)};
+document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{show(demos[b.dataset.d])});
 function inflar(img){
 const k=Math.min(1,260/Math.max(img.width,img.height)),w=Math.round(img.width*k)+2,h=Math.round(img.height*k)+2,N=w*h,c=document.createElement('canvas');c.width=w;c.height=h;
 const x=c.getContext('2d');x.drawImage(img,1,1,w-2,h-2);const px=x.getImageData(0,0,w,h).data;
@@ -79,21 +58,23 @@ const m=new Uint8Array(N);for(let i=0;i<N;i++)m[i]=px[i*4+3]>127?1:0;
 const canto=(w+1)*4;
 if(px[canto+3]>127){const q=[0],visto=new Uint8Array(N);visto[0]=1;while(q.length){const i=q.pop();m[i]=0;for(const j of viz(i)){if(visto[j])continue;const n=j*4;if(px[n+3]<128||Math.abs(px[n]-px[canto])+Math.abs(px[n+1]-px[canto+1])+Math.abs(px[n+2]-px[canto+2])<40){visto[j]=1;q.push(j)}}}}
 for(let i=0;i<N;i++)if(i<w||i>=N-w||i%w==0||i%w==w-1)m[i]=0;
-const d=new Int32Array(N),fila=[];for(let i=0;i<N;i++)if(!m[i])fila.push(i);
-for(let q=0;q<fila.length;q++){const i=fila[q];for(const j of viz(i))if(m[j]&&!d[j]){d[j]=d[i]+1;fila.push(j)}}
-const R=Math.max(w,h)*.11;let z=new Float32Array(N);
-for(let i=0;i<N;i++)if(m[i]){const t=Math.min(d[i]-1,R);z[i]=Math.sqrt(t*(2*R-t))}
-for(let p=0;p<4;p++){const n=z.slice();for(let i=0;i<N;i++)if(m[i]&&d[i]>1){const v=viz(i);n[i]=(z[i]+v.reduce((a,j)=>a+z[j],0))/(v.length+1)}z=n}
-const costas=new Int32Array(N).fill(-1),f2=[];for(let i=0;i<N;i++)if(m[i]&&d[i]<=5){costas[i]=i}
-for(let i=0;i<N;i++)if(m[i]&&d[i]==5)f2.push(i);
+const Q=new Uint8Array(N);for(let i=0;i<N-w-1;i++)Q[i]=m[i]&m[i+1]&m[i+w]&m[i+w+1];
+const d=new Float32Array(N);for(let i=w+1;i<N;i++)d[i]=Q[i]&&Q[i-1]&&Q[i-w]&&Q[i-w-1]?1e6:0;
+for(const s of[1,-1])for(let k=0;k<N;k++){const i=s>0?k:N-1-k;if(!d[i])continue;for(const[o,c]of[[1,1],[w,1],[w-1,1.414],[w+1,1.414]])d[i]=Math.min(d[i],d[i-s*o]+c)}
+const ordem=[];for(let i=0;i<N;i++)if(d[i])ordem.push(i);ordem.sort((a,b)=>d[b]-d[a]);
+const raio=new Float32Array(N);let z=new Float32Array(N);
+for(const i of ordem){let r=d[i];for(const o of[-1,1,-w,w,-w-1,-w+1,w-1,w+1])if(d[i+o]>d[i])r=Math.max(r,raio[i+o]);raio[i]=r;z[i]=Math.sqrt(d[i]*(2*r-d[i]))}
+for(let p=0;p<12;p++){const n=z.slice();for(const i of ordem)n[i]=(z[i]*4+z[i-1]+z[i+1]+z[i-w]+z[i+w])/8;z=n}
+const costas=new Int32Array(N).fill(-1),f2=[];for(let i=0;i<N;i++)if(m[i]&&d[i]<=5){costas[i]=i;if(viz(i).some(j=>d[j]>5))f2.push(i)}
 for(let q=0;q<f2.length;q++){const i=f2[q];for(const j of viz(i))if(m[j]&&costas[j]<0){costas[j]=costas[i];f2.push(j)}}
 const pos=[],cor=[],ix=[],S=8/Math.max(w,h);
 for(const lado of[1,-1]){const id=new Int32Array(N).fill(-1);
 const v=i=>{if(id[i]<0){id[i]=pos.length/3;pos.push((i%w-w/2)*S,(h-(i/w|0))*S,lado*z[i]*S);const o=(lado<0&&costas[i]>=0?costas[i]:i)*4;cor.push(px[o]/255,px[o+1]/255,px[o+2]/255)}return id[i]};
-for(let i=0;i<N-w;i++){const a=i,b=i+1,e=i+w,f=i+w+1;if(!(m[a]&&m[b]&&m[e]&&m[f]))continue;const q=[v(a),v(e),v(b),v(e),v(f),v(b)];if(lado<0)q.reverse();ix.push(...q)}}
-const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(cor,3));g.setIndex(ix);g.computeVertexNormals();
-salvar();sel=null;clear();model.add(new THREE.Mesh(g,new THREE.MeshLambertMaterial({vertexColors:true})));ry=0;rx=.1;dist=14}
-document.getElementById('img').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{inflar(i);URL.revokeObjectURL(i.src)};i.onerror=()=>document.getElementById('info').textContent='Não consegui abrir essa imagem. Tente um PNG ou JPG.';i.src=URL.createObjectURL(f);e.target.value=''};
+for(let i=0;i<N-w-1;i++){const a=i,b=i+1,e=i+w,f=i+w+1;if(!Q[i])continue;const q=[v(a),v(e),v(b),v(e),v(f),v(b)];if(lado<0)q.reverse();ix.push(...q)}}
+if(!ix.length){alert('Não achei um personagem nessa imagem. Use um PNG com fundo transparente.');return}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(cor,3));g.setIndex(ix);
+clear();model.add(new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true})));ry=0;rx=.1;dist=14}
+document.getElementById('img').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{inflar(i);URL.revokeObjectURL(i.src)};i.onerror=()=>alert('Não consegui abrir essa imagem. Tente um PNG ou JPG.');i.src=URL.createObjectURL(f);e.target.value=''};
 document.getElementById('exp').onclick=()=>{let o='mtllib modelo.mtl\n',mt='',off=1;model.updateMatrix();model.children.forEach((m,k)=>{m.updateMatrix();const g=m.geometry.clone().applyMatrix4(m.matrix),p=g.attributes.position,c=m.material.color,cv=g.attributes.color;mt+=`newmtl m${k}\nKd ${c.r} ${c.g} ${c.b}\n`;o+=`usemtl m${k}\n`;for(let i=0;i<p.count;i++)o+=`v ${p.getX(i)} ${p.getY(i)} ${p.getZ(i)}${cv?` ${cv.getX(i)} ${cv.getY(i)} ${cv.getZ(i)}`:''}\n`;const ix=g.index.array;for(let i=0;i<ix.length;i+=3)o+=`f ${ix[i]+off} ${ix[i+1]+off} ${ix[i+2]+off}\n`;off+=p.count});for(const [n,t] of [['modelo.obj',o],['modelo.mtl',mt]]){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()}};
 let version=0;show(demos.heroi);loop();
 if(location.protocol.startsWith('http')){
@@ -102,5 +83,5 @@ if(!sala){sala=crypto.randomUUID();try{localStorage.setItem('sala',sala)}catch{}
 document.getElementById('exp').hidden=false;
 document.getElementById('url').textContent=location.origin+'/mcp?sala='+sala;
 document.getElementById('status').textContent='Adicione este endereço na sua IA como servidor MCP. Não compartilhe: quem tiver o link pode mudar sua cena.';
-const ver=async()=>{if(!document.hidden)try{const s=await(await fetch('/cena?sala='+sala)).json();if(s.versao&&s.versao!==version){version=s.versao;salvar();show(s.pecas)}}catch{}setTimeout(ver,4000)};ver()}
+const ver=async()=>{if(!document.hidden)try{const s=await(await fetch('/cena?sala='+sala)).json();if(s.versao&&s.versao!==version){version=s.versao;show(s.pecas)}}catch{}setTimeout(ver,4000)};ver()}
 </script></body></html>
