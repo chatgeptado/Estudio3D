@@ -49,8 +49,30 @@ const demos={heroi:[P('cilindro','#141a3c',[-.6,1,0],[.8,2,.8]),P('cilindro','#1
 vila:[P('caixa','#5cbf72',[0,.1,0],[14,.2,14]),...[[-3,0,'#ffe2b8'],[3,-2,'#ffffff'],[1,4,'#ffc933']].flatMap(([x,z,c])=>[P('caixa',c,[x,1.2,z],[2.5,2.2,2.5]),P('cone','#ff6b57',[x,3.1,z],[3.8,1.6,3.8])]),...[[-5,4],[5,3],[-1,-5]].flatMap(([x,z])=>[P('cilindro','#7a4b32',[x,.8,z],[.5,1.4,.5]),P('esfera','#2e8b57',[x,2.2,z],[2,2,2])])]};
 const show=list=>{clear();list.forEach(add)};
 document.querySelectorAll('[data-d]').forEach(b=>b.onclick=()=>{version=-1;show(demos[b.dataset.d])});
-document.getElementById('img').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{const k=48/Math.max(i.width,i.height),w=Math.max(1,Math.round(i.width*k)),h=Math.max(1,Math.round(i.height*k)),c=document.createElement('canvas');c.width=w;c.height=h;const x=c.getContext('2d');x.drawImage(i,0,0,w,h);const d=x.getImageData(0,0,w,h).data,s=8/Math.max(w,h);clear();for(let y=0;y<h;y++)for(let u=0;u<w;u++){const n=(y*w+u)*4;if(d[n+3]<128)continue;const l=(d[n]+d[n+1]+d[n+2])/765;add(P('caixa',`rgb(${d[n]},${d[n+1]},${d[n+2]})`,[(u-w/2)*s,(h-y)*s,0],[s,s,.3+l*1.2]))}URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f)};
-document.getElementById('exp').onclick=()=>{let o='mtllib modelo.mtl\n',mt='',off=1;model.updateMatrix();model.children.forEach((m,k)=>{m.updateMatrix();const g=m.geometry.clone().applyMatrix4(m.matrix),p=g.attributes.position,c=m.material.color;mt+=`newmtl m${k}\nKd ${c.r} ${c.g} ${c.b}\n`;o+=`usemtl m${k}\n`;for(let i=0;i<p.count;i++)o+=`v ${p.getX(i)} ${p.getY(i)} ${p.getZ(i)}\n`;const ix=g.index.array;for(let i=0;i<ix.length;i+=3)o+=`f ${ix[i]+off} ${ix[i+1]+off} ${ix[i+2]+off}\n`;off+=p.count});for(const [n,t] of [['modelo.obj',o],['modelo.mtl',mt]]){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()}};
+function inflar(img){
+const k=Math.min(1,260/Math.max(img.width,img.height)),w=Math.round(img.width*k)+2,h=Math.round(img.height*k)+2,N=w*h,c=document.createElement('canvas');c.width=w;c.height=h;
+const x=c.getContext('2d');x.drawImage(img,1,1,w-2,h-2);const px=x.getImageData(0,0,w,h).data;
+const viz=i=>[i%w?i-1:-1,i%w<w-1?i+1:-1,i-w,i+w<N?i+w:-1].filter(j=>j>=0);
+const m=new Uint8Array(N);for(let i=0;i<N;i++)m[i]=px[i*4+3]>127?1:0;
+const canto=(w+1)*4;
+if(px[canto+3]>127){const q=[0],visto=new Uint8Array(N);visto[0]=1;while(q.length){const i=q.pop();m[i]=0;for(const j of viz(i)){if(visto[j])continue;const n=j*4;if(px[n+3]<128||Math.abs(px[n]-px[canto])+Math.abs(px[n+1]-px[canto+1])+Math.abs(px[n+2]-px[canto+2])<40){visto[j]=1;q.push(j)}}}}
+for(let i=0;i<N;i++)if(i<w||i>=N-w||i%w==0||i%w==w-1)m[i]=0;
+const d=new Int32Array(N),fila=[];for(let i=0;i<N;i++)if(!m[i])fila.push(i);
+for(let q=0;q<fila.length;q++){const i=fila[q];for(const j of viz(i))if(m[j]&&!d[j]){d[j]=d[i]+1;fila.push(j)}}
+const R=Math.max(w,h)*.07;let z=new Float32Array(N);
+for(let i=0;i<N;i++)if(m[i]){const t=Math.min(d[i]-1,R);z[i]=Math.sqrt(t*(2*R-t))}
+for(let p=0;p<4;p++){const n=z.slice();for(let i=0;i<N;i++)if(m[i]&&d[i]>1){const v=viz(i);n[i]=(z[i]+v.reduce((a,j)=>a+z[j],0))/(v.length+1)}z=n}
+const costas=new Int32Array(N).fill(-1),f2=[];for(let i=0;i<N;i++)if(m[i]&&d[i]<=5){costas[i]=i}
+for(let i=0;i<N;i++)if(m[i]&&d[i]==5)f2.push(i);
+for(let q=0;q<f2.length;q++){const i=f2[q];for(const j of viz(i))if(m[j]&&costas[j]<0){costas[j]=costas[i];f2.push(j)}}
+const pos=[],cor=[],ix=[],S=8/Math.max(w,h);
+for(const lado of[1,-1]){const id=new Int32Array(N).fill(-1);
+const v=i=>{if(id[i]<0){id[i]=pos.length/3;pos.push((i%w-w/2)*S,(h-(i/w|0))*S,lado*z[i]*S);const o=(lado<0&&costas[i]>=0?costas[i]:i)*4;cor.push(px[o]/255,px[o+1]/255,px[o+2]/255)}return id[i]};
+for(let i=0;i<N-w;i++){const a=i,b=i+1,e=i+w,f=i+w+1;if(!(m[a]&&m[b]&&m[e]&&m[f]))continue;const q=[v(a),v(e),v(b),v(e),v(f),v(b)];if(lado<0)q.reverse();ix.push(...q)}}
+const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(cor,3));g.setIndex(ix);g.computeVertexNormals();
+clear();model.add(new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.8})));ry=0;rx=.1;dist=14}
+document.getElementById('img').onchange=e=>{const f=e.target.files[0];if(!f)return;version=-1;const i=new Image();i.onload=()=>{inflar(i);URL.revokeObjectURL(i.src)};i.src=URL.createObjectURL(f);e.target.value=''};
+document.getElementById('exp').onclick=()=>{let o='mtllib modelo.mtl\n',mt='',off=1;model.updateMatrix();model.children.forEach((m,k)=>{m.updateMatrix();const g=m.geometry.clone().applyMatrix4(m.matrix),p=g.attributes.position,c=m.material.color,cv=g.attributes.color;mt+=`newmtl m${k}\nKd ${c.r} ${c.g} ${c.b}\n`;o+=`usemtl m${k}\n`;for(let i=0;i<p.count;i++)o+=`v ${p.getX(i)} ${p.getY(i)} ${p.getZ(i)}${cv?` ${cv.getX(i)} ${cv.getY(i)} ${cv.getZ(i)}`:''}\n`;const ix=g.index.array;for(let i=0;i<ix.length;i+=3)o+=`f ${ix[i]+off} ${ix[i+1]+off} ${ix[i+2]+off}\n`;off+=p.count});for(const [n,t] of [['modelo.obj',o],['modelo.mtl',mt]]){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t]));a.download=n;a.click()}};
 let version=0;show(demos.heroi);loop();
 if(location.protocol.startsWith('http')){
 let sala='';try{sala=localStorage.getItem('sala')||''}catch{}
