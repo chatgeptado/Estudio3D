@@ -6,7 +6,7 @@ const tools=[
 {name:'criar_modelo',description:'Cria personagem, cenário ou objeto 3D com peças. Y é para cima, o chão é y=0, área de cerca de 14x14, rotação em graus. Substitui a cena, a menos que somar=true. Personagem de frente para +z, perto de x=0 z=0, cerca de 7 de altura, cada peça com o campo parte.',inputSchema:{type:'object',properties:{somar:{type:'boolean'},pecas:{type:'array',items:{type:'object',properties:{forma:{enum:['caixa','esfera','cilindro','cone']},cor:{type:'string',description:'#rrggbb'},posicao:vec,tamanho:vec,rotacao:vec,parte:{enum:['corpo','cabeca','braco_e','braco_d','perna_e','perna_d'],description:'Obrigatório em toda peça do personagem, para ele poder ser animado. Omita no cenário.'}},required:['forma','posicao','tamanho']}}},required:['pecas']}},
 {name:'criar_animacao',description:'Define o roteiro da animação. Anima as peças que têm o campo parte (se faltar, reenvie a cena com criar_modelo, mantendo as mesmas peças e adicionando parte). A página /animacao.html grava o vídeo sozinha. As cenas tocam em sequência; o ideal é de 20 a 30 segundos no total. O usuário toca em Ver ou Gravar na página.',inputSchema:{type:'object',properties:{cenas:{type:'array',maxItems:20,items:{type:'object',properties:{acao:{enum:['andar','olhar','acenar','pular','comemorar','parado']},segundos:{type:'number',minimum:1,maximum:15},camera_angulo:{type:'number',description:'graus ao redor do personagem, 0 é de frente'},camera_distancia:{type:'number',description:'8 (perto) a 30 (longe)'},ceu:{enum:['dia','tarde','noite']}},required:['acao','segundos']}}},required:['cenas']}},
 {name:'renderizar_cena',description:'Mostra uma imagem de prévia da animação no instante pedido.',inputSchema:{type:'object',properties:{segundo:{type:'number'}}}},
-{name:'exportar_animacao',description:'Inicia a renderização do MP4 em segundo plano e devolve o id. Depois chame listar_arquivos até o status ser pronto (pode levar alguns minutos) e entregue o link. Exige peças com o campo parte e roteiro de até 25 segundos.',inputSchema:{type:'object',properties:{fps:{enum:[30,60,120],description:'padrão 60'},resolucao:{enum:[360,720,1080],description:'largura em pé; padrão 1080'}}}},
+{name:'exportar_animacao',description:'Inicia a renderização do MP4 em segundo plano e devolve o id. Depois chame listar_arquivos até o status ser pronto (pode levar alguns minutos) e entregue o link. Exige peças com o campo parte e roteiro de até 25 segundos.',inputSchema:{type:'object',properties:{fps:{enum:[30,60,120],description:'padrão 60; cai para 30 se uma exportação a 60 falhou nas últimas 24h'},resolucao:{enum:[360,720,1080],description:'largura em pé; padrão 720'}}}},
 {name:'listar_arquivos',description:'Mostra o status, o progresso e o link de cada vídeo.',inputSchema:{type:'object',properties:{}}},
 {name:'baixar_arquivo',description:'Devolve os bytes de um vídeo gerado.',inputSchema:{type:'object',properties:{id:{type:'string'}},required:['id']}},
 {name:'ver_cena',description:'Retorna as peças da cena atual.',inputSchema:{type:'object',properties:{}}}];
@@ -48,7 +48,14 @@ export default async (req) => {
     const roteiro = cena.roteiro || [['andar',7],['olhar',4],['acenar',4],['pular',4],['comemorar',4]].map(([acao, segundos]) => ({ acao, segundos }));
     const total = roteiro.reduce((n, c) => n + +c.segundos, 0);
     const jobs = getStore({ name: 'jobs', consistency: 'strong' });
-    const lerJobs = async () => (await Promise.all((await jobs.list({ prefix: sala + '/' })).blobs.map((b) => jobs.get(b.key, { type: 'json' })))).filter(Boolean);
+    const lerJobs = async () => (await Promise.all((await jobs.list({ prefix: sala + '/' })).blobs.map(async (b) => {
+      const j = await jobs.get(b.key, { type: 'json' });
+      if (j && ['na fila','renderizando'].includes(j.status) && Date.now() - (j.atualizado || j.criado) > 18e4) {
+        Object.assign(j, { status: 'erro', erro: `Renderizador parou sem responder em ${j.progresso || 0}%. Exporte novamente com fps 30 e resolucao 720.` });
+        await jobs.setJSON(b.key, j);
+      }
+      return j;
+    }))).filter(Boolean);
     const link = (id) => ({ type: 'resource_link', uri: `${url.origin}/arquivo?id=${id}`, name: 'animacao.mp4', mimeType: 'video/mp4' });
     if (name === 'renderizar_cena') {
       const t = Math.max(0, Math.min(total - 1, +a.segundo || 3));
@@ -60,13 +67,26 @@ export default async (req) => {
       const todos = await lerJobs();
       if (todos.some((j) => ['na fila','renderizando'].includes(j.status) && Date.now() - j.criado < 9e5)) return text('Já há um vídeo sendo renderizado. Use listar_arquivos.', true);
       for (const j of todos.filter((j) => Date.now() - j.criado > 864e5)) { await videos.delete(j.id); await jobs.delete(`${sala}/${j.id}`); }
-      const id = randomUUID(), chave = `${sala}/${id}`, fps = [30,60,120].includes(a.fps) ? a.fps : 60, resolucao = [360,720,1080].includes(a.resolucao) ? a.resolucao : 1080;
+      const id = randomUUID(), chave = `${sala}/${id}`, fps = [30,60,120].includes(a.fps) ? a.fps : todos.some((j) => j.status === 'erro' && j.fps === 60) ? 30 : 60, resolucao = [360,720,1080].includes(a.resolucao) ? a.resolucao : 720;
       await jobs.setJSON(chave, { id, criado: Date.now(), status: 'na fila', fps, resolucao, pecas: cena.pecas, roteiro });
       const r = await fetch(`${url.origin}/exportar`, { method: 'POST', body: JSON.stringify({ chave }) });
       if (!r.ok) return text(`Não consegui iniciar a renderização (HTTP ${r.status}).`, true);
       return text(`Renderização iniciada: ${id}, ${fps} FPS, ${resolucao}p. Consulte listar_arquivos.`);
     }
-    if (name === 'listar_arquivos') return text(JSON.stringify((await lerJobs()).map(({ pecas, roteiro, ...j }) => ({ ...j, url: j.status === 'pronto' ? link(j.id).uri : undefined }))));
+    if (name === 'listar_arquivos') {
+      const lista = await lerJobs();
+      // Se um vídeo a 60 FPS falhou ou travou, refaz uma única vez a 30 FPS (no máximo 720p).
+      const f = lista.find((j) => j.status === 'erro' && j.fps === 60 && !j.refeito);
+      if (f && !lista.some((j) => ['na fila','renderizando'].includes(j.status))) {
+        const id = randomUUID(), chave = `${sala}/${id}`;
+        const novo = { id, criado: Date.now(), status: 'na fila', fps: 30, resolucao: Math.min(f.resolucao, 720), pecas: f.pecas, roteiro: f.roteiro };
+        await jobs.setJSON(chave, novo);
+        const r = await fetch(`${url.origin}/exportar`, { method: 'POST', body: JSON.stringify({ chave }) });
+        if (r.ok) { f.refeito = id; await jobs.setJSON(`${sala}/${f.id}`, f); lista.push(novo); }
+        else await jobs.delete(chave);
+      }
+      return text(JSON.stringify(lista.map(({ pecas, roteiro, ...j }) => ({ ...j, url: j.status === 'pronto' ? link(j.id).uri : undefined }))));
+    }
     if (name === 'baixar_arquivo') {
       const job = (await lerJobs()).find((j) => j.id === a.id && j.status === 'pronto');
       if (!job) return text('Arquivo não encontrado ou ainda não está pronto.', true);

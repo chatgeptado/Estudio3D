@@ -6,7 +6,7 @@ export default async (req) => {
   const jobs = getStore({ name: 'jobs', consistency: 'strong' }), videos = getStore({ name: 'videos', consistency: 'strong' });
   const job = await jobs.get(chave, { type: 'json' });
   if (!job || job.status !== 'na fila') return;
-  const salvar = (dados) => jobs.setJSON(chave, Object.assign(job, dados));
+  const salvar = (dados) => jobs.setJSON(chave, Object.assign(job, dados, { atualizado: Date.now(), memoriaMB: Math.round(process.memoryUsage().rss/1e6) }));
   try {
     await salvar({ status: 'renderizando', progresso: 0 });
     const cena = preparar(job.pecas), anim = motor(job.roteiro), n = Math.round(anim(0).total * job.fps);
@@ -15,13 +15,13 @@ export default async (req) => {
     enc.initialize();
     for (let i = 0; i < n; i++) {
       enc.addFrameRgba(quadro(cena, anim, i/job.fps, W, H));
-      if (i % (job.fps*3) === 0) await salvar({ progresso: Math.round(100*i/n) });
+      if (i % job.fps === 0) { await salvar({ progresso: Math.round(100*i/n), quadro: i }); console.log(job.id, i, n, job.memoriaMB); }
     }
     enc.finalize();
     const mp4 = new Uint8Array(enc.FS.readFile(enc.outputFilename)); enc.delete();
     if (mp4.length > 19e6) throw new Error('vídeo maior que 19 MB; use fps ou resolução menores');
     await videos.set(job.id, mp4.buffer);
     await salvar({ status: 'pronto', progresso: 100, bytes: mp4.length, quadros: n });
-  } catch (e) { await salvar({ status: 'erro', erro: String(e.message || e) }); }
+  } catch (e) { console.error(job.id, e); await salvar({ status: 'erro', erro: String(e.message || e) }); }
 };
 export const config = { background: true, path: '/exportar' };

@@ -1,0 +1,7 @@
+[build]
+  command = "mkdir -p public fn && cp *.html motor.js public/ && cp mcp.mjs exportar.mjs fn/"
+  publish = "public"
+  functions = "fn"
+
+[functions]
+  external_node_modules = ["h264-mp4-encoder"]
