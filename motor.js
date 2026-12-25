@@ -23,6 +23,20 @@ export function motor(rot) {
     const h = S[i+1].meio - S[i].meio, u = (t - S[i].meio)/h, u2 = u*u, u3 = u2*u;
     return (2*u3-3*u2+1)*S[i].v[j] + (u3-2*u2+u)*h*incl(i,j) + (-2*u3+3*u2)*S[i+1].v[j] + (u3-u2)*h*incl(i+1,j);
   };
+  // Movimento livre: destino, altura, virar (graus) e pose por cena; câmera com altura, alvo e fim.
+  const num = (v, d, a, b) => Number.isFinite(v) ? max(a, min(b, v)) : d;
+  const livre = rot.some((c) => c.destino || c.inicio || Number.isFinite(c.altura) || Number.isFinite(c.virar));
+  const ini0 = rot[0]?.inicio || {};
+  let P = [num(ini0.posicao?.[0],0,-7,7), num(ini0.altura,0,0,15), num(ini0.posicao?.[1],0,-8,8)], yaw = num(ini0.virar,0,-720,720)*PI/180;
+  const M = rot.map((c) => {
+    const de = P, deYaw = yaw;
+    const para = [num(c.destino?.[0],de[0],-7,7), num(c.altura,de[1],0,15), num(c.destino?.[1],de[2],-8,8)];
+    const dist = Math.hypot(para[0]-de[0], para[2]-de[2]);
+    let alvo = Number.isFinite(c.virar) ? c.virar*PI/180 : dist > .3 ? Math.atan2(para[0]-de[0], para[2]-de[2]) : deYaw;
+    alvo = deYaw + Math.atan2(sin(alvo-deYaw), cos(alvo-deYaw));
+    P = para; yaw = alvo;
+    return { de, para, deYaw, yaw: alvo, dist };
+  });
   return (t) => {
     const E = { total };
     for (const a of ['andar','olhar','pular','correr','dancar']) E[a] = soma(a, t);
@@ -38,6 +52,30 @@ export function motor(rot) {
     const tot = acc[acc.length-1];
     E.fase = andado(t)*7; E.z = tot > .01 ? -6 + 8*andado(t)/andado(total) : 0;
     E.ang = curva(0, t); E.d = curva(1, t); E.cor = [2,3,4].map((j) => max(0, min(255, curva(j, t))));
+    E.px = 0; E.py = 0; E.pz = E.z; E.yaw = 0; E.pose = {}; E.camh = 5; E.alvo = null;
+    let i = 0; while (i < n-1 && t >= S[i].fim) i++;
+    const u = max(0, min(1, (t-S[i].ini)/S[i].dur));
+    if (livre) {
+      const k = M[i], q = suave(u);
+      [E.px, E.py, E.pz] = k.de.map((v, j) => v + (k.para[j]-v)*q);
+      E.yaw = k.deYaw + (k.yaw-k.deYaw)*suave((t-S[i].ini)/.6);
+      const passando = k.dist > .3 ? sin(PI*u)**.3 : 0;
+      E.andar = passando * (k.para[1] < .5 ? 1 : 0); E.fase = M.slice(0, i).reduce((a, x) => a+x.dist, k.dist*q)*3.2; E.z = E.pz;
+    }
+    let ax = E.px, az = E.pz;
+    rot.forEach((c, j) => {
+      const w = peso(j, t); if (w <= 0) return;
+      for (const [parte, r] of Object.entries(c.pose || {})) if (Array.isArray(r)) {
+        const a = E.pose[parte] ||= [0,0,0];
+        for (let e = 0; e < 3; e++) a[e] += w*num(r[e],0,-180,180)*PI/180;
+      }
+      E.camh += w*(num(c.camera_altura,5,1,25)-5);
+      if (c.camera_alvo) { ax += w*(num(c.camera_alvo[0],0,-8,8)-E.px); az += w*(num(c.camera_alvo[1],0,-10,8)-E.pz); }
+      const g = suave((t-S[j].ini)/S[j].dur);
+      if (Number.isFinite(c.camera_angulo_fim)) E.ang += w*g*(c.camera_angulo_fim*PI/180 - S[j].v[0]);
+      if (Number.isFinite(c.camera_distancia_fim)) E.d += w*g*(num(c.camera_distancia_fim,18,8,40) - S[j].v[1]);
+    });
+    E.alvo = [ax, az];
     return E;
   };
 }
