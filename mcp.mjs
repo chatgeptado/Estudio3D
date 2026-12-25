@@ -1,10 +1,10 @@
 import { getStore } from '@netlify/blobs';
 import { randomUUID } from 'node:crypto';
 import { preparar, quadro, png, motor } from '../render.mjs';
-import { personagem, cenario, inspecionar } from '../modelos.mjs';
+import { mercado, personagem, cenario, inspecionar } from '../modelos.mjs';
 const cor={type:'string',description:'#rrggbb'};
 const pers={type:'object',properties:{cor_pele:cor,cor_cabelo:cor,cor_camisa:cor,cor_calca:cor,cor_sapato:cor,cabelo:{enum:['curto','longo','moicano','careca']},expressao:{enum:['feliz','triste','surpreso','bravo']},acessorios:{type:'array',items:{enum:['oculos','chapeu','mochila']}}}};
-const tema={enum:['praca','floresta','cidade','quarto','praia']};
+const tema={enum:['praca','floresta','cidade','quarto','praia','briga_mercado']};
 const vec={type:'array',items:{type:'number'},minItems:3,maxItems:3};
 const tools=[
 {name:'criar_video',description:'Forma mais rápida: cria personagem detalhado, cenário e roteiro em uma chamada. SUBSTITUI a cena atual (guarda uma cópia para restaurar_cena). Depois use exportar_animacao.',inputSchema:{type:'object',properties:{personagem:pers,tema,cenas:{type:'array',items:{type:'object'},description:'mesmo formato de criar_animacao; opcional'}}}},
@@ -12,7 +12,7 @@ const tools=[
 {name:'criar_cenario',description:'Troca só o cenário por um tema pronto. Mantém o personagem.',inputSchema:{type:'object',properties:{tema},required:['tema']}},
 {name:'inspecionar_cena',description:'Detecta partes faltando, personagem flutuando, excesso de peças e roteiro longo. corrigir=true ajusta a altura do personagem.',inputSchema:{type:'object',properties:{corrigir:{type:'boolean'}}}},
 {name:'restaurar_cena',description:'Desfaz a última alteração de peças.',inputSchema:{type:'object',properties:{}}},
-{name:'criar_modelo',description:'Cria personagem, cenário ou objeto 3D com peças. Y é para cima, o chão é y=0, área de cerca de 14x14, rotação em graus. Substitui a cena, a menos que somar=true. Personagem de frente para +z, perto de x=0 z=0, cerca de 7 de altura, cada peça com o campo parte.',inputSchema:{type:'object',properties:{somar:{type:'boolean'},pecas:{type:'array',items:{type:'object',properties:{forma:{enum:['caixa','esfera','cilindro','cone','capsula','rosca','meia_esfera','piramide','prisma','torno','extrusao','malha']},
+{name:'criar_modelo',description:'Cria personagem, cenário ou objeto 3D com peças. Y é para cima, o chão é y=0, área de cerca de 14x14, rotação em graus. Substitui a cena, a menos que somar=true. Personagem de frente para +z, perto de x=0 z=0, cerca de 7 de altura, cada peça com o campo parte.',inputSchema:{type:'object',properties:{somar:{type:'boolean'},pecas:{type:'array',items:{type:'object',properties:{grupo:{type:'string',description:'nome do grupo animado por trilhas; posição em coordenadas do mundo'},forma:{enum:['caixa','esfera','cilindro','cone','capsula','rosca','meia_esfera','piramide','prisma','torno','extrusao','malha']},
 perfil:{type:'array',items:{type:'array',items:{type:'number'}},description:'forma torno (vasos, taças, sinos): pontos [raio, y] de baixo para cima, entre -0.5 e 0.5, até 24; comece e termine com raio 0 para fechar'},
 contorno:{type:'array',items:{type:'array',items:{type:'number'}},description:'forma extrusao (estrela, coração, asa, letra): pontos [x,y] do desenho em ordem, entre -0.5 e 0.5, até 40, sem cruzar linhas; a espessura é tamanho z'},
 vertices:{type:'array',items:{type:'array',items:{type:'number'}},description:'forma malha: pontos [x,y,z] entre -0.5 e 0.5, até 300'},
@@ -23,6 +23,7 @@ altura:{type:'number',description:'altura do personagem ao fim da cena (voar, de
 virar:{type:'number',description:'para onde olha, em graus: 0 = +z, 90 = +x, 180 = costas'},
 inicio:{type:'object',description:'só na primeira cena: {posicao:[x,z], altura, virar}'},
 pose:{type:'object',description:'graus [x,y,z] por parte (braco_e, braco_d, perna_e, perna_d, cabeca, corpo), somados à ação. Braço/perna: x negativo vai para a frente; braço z positivo abre para o lado (até 170 = para cima); cabeca e corpo: x positivo inclina para a frente'},
+trilhas:{type:'object',description:'só na primeira cena. Por grupo: {pivo:[x,y,z], pai:outro grupo, passo:graus de balanço das pernas ao andar, quadros:[[t,x,y,z,rx,ry,rz,agito],...]}; t em segundos do vídeo, x y z são deslocamentos, rx ry rz em graus, agito faz sacudir'},
 camera_altura:{type:'number'},camera_alvo:{type:'array',items:{type:'number'},description:'[x,z] fixo para a câmera olhar; sem isso ela segue o personagem'},camera_angulo_fim:{type:'number'},camera_distancia_fim:{type:'number'},
 segundos:{type:'number',minimum:1,maximum:15},camera_angulo:{type:'number',description:'graus ao redor do personagem, 0 é de frente'},camera_distancia:{type:'number',description:'8 (perto) a 30 (longe)'},ceu:{enum:['dia','tarde','noite']}},required:['acao','segundos']}}},required:['cenas']}},
 {name:'renderizar_cena',description:'Mostra uma imagem de prévia da animação no instante pedido.',inputSchema:{type:'object',properties:{segundo:{type:'number'}}}},
@@ -70,6 +71,10 @@ export default async (req) => {
       return text(`Cena com ${pecas.length} peças.`);
     }
     if (name === 'criar_video') {
+      if (a.tema === 'briga_mercado') {
+        await salvarCena(mercado());
+        return text('História pronta: briga pelo último salgadinho (23 s). Exporte com exportar_animacao.');
+      }
       const cenas = a.cenas?.length ? a.cenas : [['andar',5,-35,19,'dia'],['olhar',3,30,14,'dia'],['acenar',4,-20,13,'tarde'],['dancar',5,25,16,'tarde'],['comemorar',5,0,19,'noite']].map(([acao,segundos,camera_angulo,camera_distancia,ceu]) => ({acao,segundos,camera_angulo,camera_distancia,ceu}));
       if (cenas.length > 20 || !cenas.every((c) => c && c.segundos >= 1 && c.segundos <= 15) || cenas.reduce((n, c) => n + +c.segundos, 0) > 25) return text('Roteiro inválido: cenas de 1 a 15 s, total até 25 s.', true);
       const pecas = personagem(a.personagem).concat(cenario(a.tema));
@@ -108,7 +113,7 @@ export default async (req) => {
       return ok({ content: [{ type: 'image', mimeType: 'image/png', data: png(quadro(preparar(cena.pecas), motor(roteiro), t)).toString('base64') }] });
     }
     if (name === 'exportar_animacao') {
-      if (!cena.pecas.some((p) => p.parte)) return text('Nenhuma peça tem o campo parte. Use ver_cena e reenvie as peças com criar_modelo, marcando as do personagem.', true);
+      if (!cena.pecas.some((p) => p.parte || p.grupo)) return text('Nenhuma peça tem o campo parte. Use ver_cena e reenvie as peças com criar_modelo, marcando as do personagem.', true);
       if (total > 25) return text('O roteiro passa de 25 segundos. Encurte com criar_animacao.', true);
       const todos = await lerJobs();
       if (todos.some((j) => ['na fila','renderizando'].includes(j.status) && Date.now() - j.criado < 9e5)) return text('Já há um vídeo sendo renderizado. Use listar_arquivos.', true);

@@ -75,7 +75,7 @@ export function motor(rot) {
       if (Number.isFinite(c.camera_angulo_fim)) E.ang += w*g*(c.camera_angulo_fim*PI/180 - S[j].v[0]);
       if (Number.isFinite(c.camera_distancia_fim)) E.d += w*g*(num(c.camera_distancia_fim,18,8,40) - S[j].v[1]);
     });
-    E.alvo = [ax, az];
+    E.alvo = [ax, az]; E.trilhas = rot[0]?.trilhas || {}; E.t = t;
     return E;
   };
 }

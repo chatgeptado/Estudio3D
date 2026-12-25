@@ -78,7 +78,7 @@ const rgb = (s, d = [204,204,204]) => /^#[0-9a-f]{6}$/i.test(s) ? [1,3,5].map((i
 export function preparar(pecas) {
   const lista = pecas.slice(0, 400).map((p) => {
     const s = vec(p.tamanho,1), r = vec(p.rotacao,0).map((v) => v*PI/180), o = vec(p.posicao,0);
-    return { parte: p.parte, meio: o[1], cor: rgb(p.cor), T: malha(p.forma, p).map((t) => t.map((v) => gira([v[0]*s[0],v[1]*s[1],v[2]*s[2]], r).map((x,i) => x+o[i]))) };
+    return { grupo: p.grupo, parte: p.parte, meio: o[1], cor: rgb(p.cor), T: malha(p.forma, p).map((t) => t.map((v) => gira([v[0]*s[0],v[1]*s[1],v[2]*s[2]], r).map((x,i) => x+o[i]))) };
   });
   const juntas = {}; let chao = Infinity;
   for (const p of lista) if (p.parte) for (const v of p.T.flat()) {
@@ -91,6 +91,39 @@ export function preparar(pecas) {
   return { lista, juntas, quadril: pernas.length ? max(...pernas) : (juntas.corpo?.a[1] ?? 0), chao: chao === Infinity ? 0 : chao };
 }
 const telas = {};
+// Valor de um grupo no instante t: [x,y,z,rx,ry,rz,agito], suavizado entre os quadros-chave.
+function chave(q, t) {
+  let i = 0; while (i < q.length-1 && t >= q[i+1][0]) i++;
+  const a = q[i], b = q[i+1] || a, u = b[0] > a[0] ? max(0, min(1, (t-a[0])/(b[0]-a[0]))) : 0, k = u*u*(3-2*u);
+  return [1,2,3,4,5,6,7].map((j) => (+a[j] || 0) + ((+b[j] || 0) - (+a[j] || 0))*k);
+}
+// Quanto o grupo já andou no chão até t (serve para mexer as pernas).
+function andou(q, t) {
+  let d = 0;
+  for (let i = 1; i < q.length && q[i-1][0] < t; i++) {
+    const a = chave(q, q[i-1][0]), b = chave(q, min(t, q[i][0]));
+    d += Math.hypot(b[0]-a[0], b[2]-a[2]);
+  }
+  return d;
+}
+function posicionar(trilhas, t) {
+  const pronto = {};
+  return function mover(v, nome, fundo = 0) {
+    const tr = trilhas[nome];
+    if (!tr || !tr.quadros?.length || fundo > 4) return v;
+    const c = pronto[nome] ||= (() => {
+      const k = chave(tr.quadros, t), r = [k[3],k[4],k[5]].map((g) => g*PI/180), pai = trilhas[tr.pai];
+      if (tr.passo && pai?.quadros?.length) {
+        const andando = Math.hypot(...[0,2].map((j) => chave(pai.quadros, t+.08)[j] - chave(pai.quadros, t-.08)[j]));
+        r[0] += tr.passo*PI/180*sin(andou(pai.quadros, t)*2.4)*min(1, andando*5);
+      }
+      r[0] += k[6]*PI/180*sin(t*15 + (tr.pivo?.[0] || 0)*3);
+      return { r, d: [k[0],k[1],k[2]], o: tr.pivo || [0,0,0] };
+    })();
+    const q = gira(v.map((x,i) => x-c.o[i]), c.r).map((x,i) => x+c.o[i]+c.d[i]);
+    return tr.pai ? mover(q, tr.pai, fundo+1) : q;
+  };
+}
 export function quadro(cena, anim, t, W = 360, H = 640) {
   const E = anim(t), tela = telas[W] ||= { img: Buffer.alloc(W*H*4), prof: new Float32Array(W*H) }, { img, prof } = tela;
   prof.fill(0);
@@ -115,7 +148,8 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
       prof[k] = z; img[k*4]=cor[0]; img[k*4+1]=cor[1]; img[k*4+2]=cor[2];
     }
   }
-  for (let i = 0; i < 16; i++) tri([[E.px,0,E.pz],[E.px+1.6*cos(i*PI/8),0,E.pz+1.6*sin(i*PI/8)],[E.px+1.6*cos((i+1)*PI/8),0,E.pz+1.6*sin((i+1)*PI/8)]], [55,105,75].map((v) => v*noite), true);
+  for (let i = 0; i < (cena.juntas.corpo ? 16 : 0); i++) tri([[E.px,0,E.pz],[E.px+1.6*cos(i*PI/8),0,E.pz+1.6*sin(i*PI/8)],[E.px+1.6*cos((i+1)*PI/8),0,E.pz+1.6*sin((i+1)*PI/8)]], [55,105,75].map((v) => v*noite), true);
+  const mover = posicionar(E.trilhas, t);
   // Vira o personagem no próprio eixo e o leva até a posição da cena.
   const mundo = (q) => { const r = gira(q, [0,E.yaw,0]); return [r[0]+E.px, r[1]+E.py, r[2]+E.pz]; };
   const sobe = max(0, E.pulo) + (1 - cos(2*E.fase))*.12*E.andar - cena.chao, agacha = min(0, E.pulo) + .02*sin(t*1.7), tr = torso(E, t).map((v, i) => v + (E.pose.corpo?.[i] || 0)), eixo = [0, cena.quadril, 0];
@@ -125,6 +159,7 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
     const rj = j ? pose(p.parte, lado, E, t).map((v, i) => v + extra[i]*(i && p.parte.startsWith('braco') ? lado : 1)) : [0,0,0];
     for (const T of p.T) {
       const P = T.map((v) => {
+        if (p.grupo) return mover(v, p.grupo);
         if (p.parte === 'corda') {
           const h = j.p[1], a = E.giro || 0, k = (1+cos(a))/2, estica = k*(h+sobe)/h + (1-k)*2.05;
           const q = gira([v[0]-j.p[0], (v[1]-h)*estica, v[2]-j.p[2]], [a,0,0]);
