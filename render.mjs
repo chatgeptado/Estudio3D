@@ -30,7 +30,7 @@ const rgb = (s, d = [204,204,204]) => /^#[0-9a-f]{6}$/i.test(s) ? [1,3,5].map((i
 export function preparar(pecas) {
   const lista = pecas.slice(0, 400).map((p) => {
     const s = vec(p.tamanho,1), r = vec(p.rotacao,0).map((v) => v*PI/180), o = vec(p.posicao,0);
-    return { parte: p.parte, cor: rgb(p.cor), T: malha(p.forma).map((t) => t.map((v) => gira([v[0]*s[0],v[1]*s[1],v[2]*s[2]], r).map((x,i) => x+o[i]))) };
+    return { parte: p.parte, meio: o[1], cor: rgb(p.cor), T: malha(p.forma).map((t) => t.map((v) => gira([v[0]*s[0],v[1]*s[1],v[2]*s[2]], r).map((x,i) => x+o[i]))) };
   });
   const juntas = {}; let chao = Infinity;
   for (const p of lista) if (p.parte) for (const v of p.T.flat()) {
@@ -74,8 +74,16 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
     const rj = j ? pose(p.parte, j.p[0] < 0 ? -1 : 1, E, t) : [0,0,0];
     for (const T of p.T) {
       const P = T.map((v) => {
+        if (p.parte === 'corda') {
+          const h = j.p[1], a = E.giro || 0, k = (1+cos(a))/2, estica = k*(h+sobe)/h + (1-k)*2.05;
+          const q = gira([v[0]-j.p[0], (v[1]-h)*estica, v[2]-j.p[2]], [a,0,0]);
+          return [q[0]+j.p[0], q[1]+h+sobe+agacha, q[2]+j.p[2]+E.z];
+        }
         if (!p.parte) return [v[0],v[1],v[2]-11];
-        let q = gira(v.map((x,i) => x-j.p[i]), rj).map((x,i) => x+j.p[i]);
+        let q = v;
+        const d = p.parte.startsWith('perna') ? E.dobra || 0 : 0;
+        if (d && p.meio < j.p[1]*.53) { const joelho = [j.p[0], j.p[1]*.52, j.p[2]]; q = gira(q.map((x,i) => x-joelho[i]), [d,0,0]).map((x,i) => x+joelho[i]); }
+        q = gira(q.map((x,i) => x-j.p[i]), [rj[0]-.35*d, rj[1], rj[2]]).map((x,i) => x+j.p[i]);
         if (alto) q = gira(q.map((x,i) => x-eixo[i]), tr).map((x,i) => x+eixo[i]);
         return [q[0], q[1]+sobe+(alto ? agacha : 0), q[2]+E.z];
       });

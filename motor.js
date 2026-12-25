@@ -31,6 +31,7 @@ export function motor(rot) {
     S.forEach((s, i) => {
       if (s.acao !== 'pular' || t < s.ini || t > s.fim) return;
       const u = ((t-s.ini)/s.dur*max(1, round(s.dur/1.3))) % 1;
+      E.giro = 2*PI*(u-.5); E.dobra = peso(i, t) * (u > .2 && u < .8 ? 1.1*sin(PI*(u-.2)/.6) : .25*sin(PI*(u < .2 ? u : u-.8)/.2)**2);
       E.pulo = peso(i, t) * (u > .2 && u < .8 ? 1.5*sin(PI*(u-.2)/.6)**2 : -.22*sin(PI*(u < .2 ? u : u-.8)/.2)**2);
     });
     E.andar += E.correr; E.pulo += .18*Math.abs(sin(t*6))*E.dancar;
