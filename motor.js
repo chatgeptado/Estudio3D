@@ -47,7 +47,7 @@ export function pose(parte, lado, E, t) {
   if (parte.startsWith('perna')) return [passo*lado*(.55 + .35*E.correr), 0, 0];
   if (parte.startsWith('braco')) {
     const sobe = (lado > 0 ? E.acenar : 0) + E.comemorar + E.dancar*(.45 + .35*sin(t*6 + lado*PI/2));
-    return [-passo*lado*(.6 + .5*E.correr) + .04*sin(t*1.7), 0, lado*(sobe*(2.3 + .3*sin(t*8)) + .04 + .03*sin(t*1.7))];
+    return [-passo*lado*(.85 + .5*E.correr) + .04*sin(t*1.7), 0, lado*(sobe*(2.3 + .3*sin(t*8)) + .04 + .25*E.andar + .03*sin(t*1.7))];
   }
   if (parte === 'cabeca') return [.04*sin(t*1.9) + .04*sin(E.fase*2)*E.andar, .6*sin(t*1.5)*E.olhar - torso(E,t)[1], .04*sin(t*2.1)];
   return [0,0,0];

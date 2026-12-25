@@ -68,7 +68,7 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
     }
   }
   for (let i = 0; i < 16; i++) tri([[0,0,E.z],[1.6*cos(i*PI/8),0,E.z+1.6*sin(i*PI/8)],[1.6*cos((i+1)*PI/8),0,E.z+1.6*sin((i+1)*PI/8)]], [55,105,75].map((v) => v*noite), true);
-  const sobe = max(0, E.pulo) + (1 - cos(2*E.fase))*.06*E.andar - cena.chao, agacha = min(0, E.pulo) + .02*sin(t*1.7), tr = torso(E, t), eixo = [0, cena.quadril, 0];
+  const sobe = max(0, E.pulo) + (1 - cos(2*E.fase))*.12*E.andar - cena.chao, agacha = min(0, E.pulo) + .02*sin(t*1.7), tr = torso(E, t), eixo = [0, cena.quadril, 0];
   for (const p of cena.lista) {
     const j = p.parte && cena.juntas[p.parte], alto = j && !p.parte.startsWith('perna');
     const rj = j ? pose(p.parte, j.p[0] < 0 ? -1 : 1, E, t) : [0,0,0];
@@ -80,6 +80,16 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
           return [q[0]+j.p[0], q[1]+h+sobe+agacha, q[2]+j.p[2]+E.z];
         }
         if (!p.parte) return [v[0],v[1],v[2]-11];
+        if (p.parte.startsWith('fam')) {
+          // Figurante: pula no próprio ritmo; o braço (famN_braco) balança a partir do ombro.
+          const n = +p.parte[3] || 1, festa = 1 + (E.comemorar || 0);
+          let q = v;
+          if (p.parte.endsWith('_braco')) {
+            const ombro = [abs(j.a[0]) > abs(j.b[0]) ? j.a[0] : j.b[0], j.a[1], j.p[2]];
+            q = gira(v.map((x,i) => x-ombro[i]), [0,0,.45*sin(t*7+n)*festa*.75]).map((x,i) => x+ombro[i]);
+          }
+          return [q[0], q[1] + abs(sin(t*4.5+n*1.7))*.3*festa, q[2]-11];
+        }
         let q = v;
         const d = p.parte.startsWith('perna') ? E.dobra || 0 : 0;
         if (d && p.meio < j.p[1]*.53) { const joelho = [j.p[0], j.p[1]*.52, j.p[2]]; q = gira(q.map((x,i) => x-joelho[i]), [d,0,0]).map((x,i) => x+joelho[i]); }
