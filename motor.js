@@ -12,7 +12,7 @@ export function motor(rot) {
   const total = ini, n = S.length;
   const peso = (i, t) => (i ? suave((t-S[i].ini+.45)/.9) : 1) - (i < n-1 ? suave((t-S[i].fim+.45)/.9) : 0);
   const soma = (acao, t) => S.reduce((q, s, i) => q + (s.acao === acao ? peso(i, t) : 0), 0);
-  const acc = [0]; for (let k = 1; k <= total*240+1; k++) acc[k] = acc[k-1] + soma('andar', (k-.5)/240)/240;
+  const acc = [0]; for (let k = 1; k <= total*240+1; k++) acc[k] = acc[k-1] + (soma('andar', (k-.5)/240) + 2*soma('correr', (k-.5)/240))/240;
   const andado = (t) => { const x = max(0, min(total, t))*240, k = Math.floor(x); return acc[k] + ((acc[k+1] ?? acc[k]) - acc[k])*(x-k); };
   // Catmull-Rom (Hermite) entre o meio de cada cena
   const incl = (i, j) => (i <= 0 || i >= n-1) ? 0 : (S[i+1].v[j]-S[i-1].v[j])/(S[i+1].meio-S[i-1].meio);
@@ -25,7 +25,7 @@ export function motor(rot) {
   };
   return (t) => {
     const E = { total };
-    for (const a of ['andar','olhar','pular']) E[a] = soma(a, t);
+    for (const a of ['andar','olhar','pular','correr','dancar']) E[a] = soma(a, t);
     for (const a of ['acenar','comemorar']) E[a] = soma(a, t-.12);
     E.pulo = 0;
     S.forEach((s, i) => {
@@ -33,19 +33,20 @@ export function motor(rot) {
       const u = ((t-s.ini)/s.dur*max(1, round(s.dur/1.3))) % 1;
       E.pulo = peso(i, t) * (u > .2 && u < .8 ? 1.5*sin(PI*(u-.2)/.6)**2 : -.22*sin(PI*(u < .2 ? u : u-.8)/.2)**2);
     });
+    E.andar += E.correr; E.pulo += .18*Math.abs(sin(t*6))*E.dancar;
     const tot = acc[acc.length-1];
     E.fase = andado(t)*7; E.z = tot > .01 ? -6 + 8*andado(t)/andado(total) : 0;
     E.ang = curva(0, t); E.d = curva(1, t); E.cor = [2,3,4].map((j) => max(0, min(255, curva(j, t))));
     return E;
   };
 }
-export const torso = (E, t) => [.08*E.andar - .1*max(0, -E.pulo), .12*sin(E.fase)*E.andar, .035*sin(E.fase)*E.andar + .015*sin(t*1.7)];
+export const torso = (E, t) => [.08*E.andar - .1*max(0, -E.pulo), .12*sin(E.fase)*E.andar, .035*sin(E.fase)*E.andar + .015*sin(t*1.7) + .14*sin(t*3)*E.dancar];
 export function pose(parte, lado, E, t) {
   const passo = sin(E.fase)*E.andar;
-  if (parte.startsWith('perna')) return [passo*lado*.55, 0, 0];
+  if (parte.startsWith('perna')) return [passo*lado*(.55 + .35*E.correr), 0, 0];
   if (parte.startsWith('braco')) {
-    const sobe = (lado > 0 ? E.acenar : 0) + E.comemorar;
-    return [-passo*lado*.6 + .04*sin(t*1.7), 0, lado*(sobe*(2.3 + .3*sin(t*8)) + .04 + .03*sin(t*1.7))];
+    const sobe = (lado > 0 ? E.acenar : 0) + E.comemorar + E.dancar*(.45 + .35*sin(t*6 + lado*PI/2));
+    return [-passo*lado*(.6 + .5*E.correr) + .04*sin(t*1.7), 0, lado*(sobe*(2.3 + .3*sin(t*8)) + .04 + .03*sin(t*1.7))];
   }
   if (parte === 'cabeca') return [.04*sin(t*1.9) + .04*sin(E.fase*2)*E.andar, .6*sin(t*1.5)*E.olhar - torso(E,t)[1], .04*sin(t*2.1)];
   return [0,0,0];

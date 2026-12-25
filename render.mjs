@@ -50,7 +50,7 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
   const inc = Math.atan2(1, E.d), noite = max(.75, min(1, .75 + (E.cor[0]-27)/400)), horizonte = max(0, min(H, Math.ceil(H/2 - f*Math.tan(inc))));
   const linha = (c) => Buffer.alloc(W*4, Buffer.from([...c, 255]));
   const ceu = linha(E.cor), solo = linha([79,157,105].map((v) => v*noite));
-  for (let y = 0; y < H; y++) (y < horizonte ? ceu : solo).copy(img, y*W*4);
+  for (let y = 0; y < H; y++) (y < horizonte ? linha(E.cor.map((v) => v + (255-v)*.45*(y/horizonte)**2)) : solo).copy(img, y*W*4);
   const proj = (p) => {
     const [x,y,z] = gira([p[0]-olho[0],p[1]-olho[1],p[2]-olho[2]], [0,-E.ang,0]);
     const yv = y*cos(inc)-z*sin(inc), zv = -(y*sin(inc)+z*cos(inc));
