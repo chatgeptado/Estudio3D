@@ -11,7 +11,7 @@ export default async (req) => {
     await salvar({ status: 'renderizando', progresso: 0 });
     const cena = preparar(job.pecas), anim = motor(job.roteiro), n = Math.round(anim(0).total * job.fps);
     const W = job.resolucao, H = W*16/9, enc = await HME.createH264MP4Encoder();
-    Object.assign(enc, { width: W, height: H, frameRate: job.fps, quantizationParameter: 30, speed: 8, groupOfPictures: job.fps*2 });
+    Object.assign(enc, { width: W, height: H, frameRate: job.fps, quantizationParameter: 34, speed: 8, groupOfPictures: job.fps*2 });
     enc.initialize();
     for (let i = 0; i < n; i++) {
       enc.addFrameRgba(quadro(cena, anim, i/job.fps, W, H));
