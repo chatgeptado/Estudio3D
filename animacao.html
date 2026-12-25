@@ -21,7 +21,7 @@ Object.assign(geo,{capsula:()=>new THREE.LatheGeometry([...Array(14)].map((_,i)=
 Object.assign(geo,{torno:p=>new THREE.LatheGeometry((p.perfil||[[.5,-.5],[.5,.5]]).map(q=>new THREE.Vector2(q[0],q[1])),14),
 extrusao:p=>new THREE.ExtrudeGeometry(new THREE.Shape((p.contorno||[[-.5,-.5],[.5,-.5],[0,.5]]).map(q=>new THREE.Vector2(q[0],q[1]))),{depth:1,bevelEnabled:false}).translate(0,0,-.5),
 malha:p=>{const V=p.vertices||[],g=new THREE.BufferGeometry(),a=[];for(const f of p.faces||[])for(let i=1;i+1<f.length;i++)for(const k of[f[0],f[i],f[i+1]])a.push(...(V[k]||[0,0,0]));g.setAttribute('position',new THREE.Float32BufferAttribute(a,3));g.computeVertexNormals();return g}});
-function peca(p){const o=new THREE.Mesh((geo[p.forma]||geo.caixa)(p),new THREE.MeshLambertMaterial({color:p.cor||'#ccc'}));o.position.fromArray(p.posicao||[0,0,0]);o.scale.fromArray(p.tamanho||[1,1,1]);if(Array.isArray(p.rotacao))o.rotation.fromArray(p.rotacao.map(v=>v*Math.PI/180));cenario.add(o)}
+function peca(p){const o=new THREE.Mesh((geo[p.forma]||geo.caixa)(p),new THREE.MeshLambertMaterial({color:p.cor||'#ccc'}));o.position.fromArray(p.posicao||[0,0,0]);o.scale.fromArray(p.tamanho||[1,1,1]);if(Array.isArray(p.rotacao))o.rotation.fromArray(p.rotacao.map(v=>v*Math.PI/180));if(p.boca)o.userData.boca=true;cenario.add(o)}
 const padrao=[];for(const[x,z,c]of[[-6,0,'#ffe2b8'],[0,-3,'#ffffff'],[6,1,'#ffc933']])padrao.push({forma:'caixa',cor:c,posicao:[x,1.5,z],tamanho:[3,3,3]},{forma:'cone',cor:'#ff6b57',posicao:[x,4,z],tamanho:[4.5,2,4.5]});
 let ult='';const model=new THREE.Group();sc.add(model);let ry,rx,dist,base,caixa,boneco;
 const clear=()=>{model.children.slice().forEach(o=>model.remove(o))};
@@ -54,8 +54,10 @@ const liso=(a,b,v)=>{const t=Math.max(0,Math.min(1,(v-a)/(b-a)));return t*t*(3-2
 function gira(p,py,pz,a){const y=p[1]-py,z=p[2]-pz,c=Math.cos(a),s=Math.sin(a);p[1]=py+y*c-z*s;p[2]=pz+y*s+z*c}
 const R=(acao,segundos,camera_angulo,camera_distancia,ceu)=>({acao,segundos,camera_angulo,camera_distancia,ceu});
 let rot=[R('andar',8,-40,19,'dia'),R('olhar',4,35,13,'dia'),R('acenar',4,-25,13,'tarde'),R('pular',4,15,17,'noite'),R('comemorar',4,0,21,'noite')];
-const total=()=>rot.reduce((n,c)=>n+Number(c.segundos),0);let M,Mr;
-function estado(t){if(Mr!==rot){Mr=rot;M=motor(rot)}const E=M(t);E.cor=new THREE.Color(E.cor[0]/255,E.cor[1]/255,E.cor[2]/255);return E}
+const total=()=>rot.reduce((n,c)=>n+Number(c.segundos),0);let M,Mr,Mf,falas=[],ac,saida,fontes=[];const sons={};
+async function carregarSons(){ac||=new AudioContext();await ac.resume();for(const f of falas)sons[f.id]||=await ac.decodeAudioData(await(await fetch('/audio?sala='+localStorage.getItem('sala')+'&id='+f.id)).arrayBuffer())}
+function tocarSons(){fontes.forEach(s=>s.stop());fontes=falas.map(f=>{const s=ac.createBufferSource();s.buffer=sons[f.id];s.connect(ac.destination);if(saida)s.connect(saida);s.start(ac.currentTime+f.inicio);return s})}
+function estado(t){if(Mr!==rot||Mf!==falas){Mr=rot;Mf=falas;M=motor(rot,falas)}const E=M(t);E.cor=new THREE.Color(E.cor[0]/255,E.cor[1]/255,E.cor[2]/255);return E}
 function pose(t,E){
 const{x0,x1,y0,y1}=caixa,A=y1-y0,L=x1-x0,cx=(x0+x1)/2,at=boneco.geometry.attributes.position,out=at.array;
 const pesc=y0+A*$('pesc').value/100,quad=y0+A*$('quad').value/100;
@@ -73,7 +75,7 @@ if(!partes.length){if(juntas){clear();juntas=null;boneco=null}return}
 clear();juntas={};for(const nome of new Set(partes.map(p=>p.parte))){const g=new THREE.Group();partes.filter(p=>p.parte===nome).forEach(p=>{peca(p);g.add(cenario.children[cenario.children.length-1])});
 const b=new THREE.Box3().setFromObject(g),c=b.getCenter(new THREE.Vector3()),y=nome==='cabeca'?b.min.y:b.max.y;g.children.forEach(o=>{o.position.x-=c.x;o.position.y-=y;o.position.z-=c.z});g.position.set(c.x,y,c.z);g.userData.x=c.x;model.add(g);juntas[nome]=g}
 model.position.set(0,0,0);const tudo=new THREE.Box3().setFromObject(model);caixa={y0:tudo.min.y};boneco=model}
-function mexer(t,E){for(const[nome,g]of Object.entries(juntas))g.rotation.set(...junta(nome,g.userData.x<0?-1:1,E,t))}
+function mexer(t,E){for(const[nome,g]of Object.entries(juntas)){g.rotation.set(...junta(nome,g.userData.x<0?-1:1,E,t));for(const o of g.children)if(o.userData.boca){const u=o.userData;u.s??=o.scale.y;u.y??=o.position.y;o.scale.y=u.s*(1+5*E.boca);o.position.y=u.y-.08*E.boca}}}
 function quadro(t){
 const E=estado(t),z=E.z;juntas?mexer(t,E):pose(t,E);
 model.position.set(0,E.pulo+(1-Math.cos(2*E.fase))*.06*E.andar-caixa.y0,z);sombra.position.z=z;sombra.scale.setScalar(1-E.pulo*.3);
@@ -83,14 +85,17 @@ confete.forEach((o,i)=>{const[x,y,cz]=o.userData;o.visible=E.comemorar>0;o.posit
 veu.material.opacity=Math.max(1-liso(0,1.2,t),liso(total()-1,total(),t));r.render(sc,cam)}
 let ini=null,rec=null;
 function loop(){if(ini!==null){const t=Math.min(total(),(performance.now()-ini)/1000);quadro(t);if(t>=total()){ini=null;if(rec){rec.stop();rec=null}return}requestAnimationFrame(loop)}}
-function tocar(gravar){if(!boneco){alert('Escolha primeiro a imagem do personagem.');return}if(ini!==null)return;
+let preparando=false;
+async function tocar(gravar){if(preparando)return;if(!boneco){alert('Escolha primeiro a imagem do personagem.');return}if(ini!==null)return;
+saida=null;if(falas.length){preparando=true;try{await carregarSons()}catch{alert('Não consegui carregar as falas.');return}finally{preparando=false}}
 if(gravar){const tipo=['video/mp4;codecs=avc1','video/mp4','video/webm'].find(m=>window.MediaRecorder&&MediaRecorder.isTypeSupported(m));if(!tipo){alert('Este navegador não grava vídeo. Abra no Chrome atualizado.');return}
-const partes=[];rec=new MediaRecorder(cv.captureStream(30),{mimeType:tipo,videoBitsPerSecond:6e6});rec.ondataavailable=e=>partes.push(e.data);
+const partes=[];const fluxo=cv.captureStream(30);if(falas.length){saida=ac.createMediaStreamDestination();fluxo.addTrack(saida.stream.getAudioTracks()[0])}
+rec=new MediaRecorder(fluxo,{mimeType:tipo,videoBitsPerSecond:6e6});rec.ondataavailable=e=>partes.push(e.data);
 rec.onstop=()=>{const a=$('baixar');a.href=URL.createObjectURL(new Blob(partes,{type:tipo}));a.download='animacao.'+(tipo.includes('mp4')?'mp4':'webm');a.textContent='Baixar '+a.download;a.hidden=false};rec.start()}
-ini=performance.now();loop()}
-setInterval(async()=>{const k=localStorage.getItem('sala');if(!k||ini!==null||document.hidden)return;try{const j=await(await fetch('/cena?sala='+k)).json();if(j.roteiro)rot=j.roteiro;if(j.pecas.length){montar(j.pecas)}if(j.roteiro&&boneco&&JSON.stringify(rot)!==ult){ult=JSON.stringify(rot);tocar(true)}}catch{}},5000);
+if(falas.length)tocarSons();ini=performance.now();loop()}
+setInterval(async()=>{const k=localStorage.getItem('sala');if(!k||ini!==null||document.hidden)return;try{const j=await(await fetch('/cena?sala='+k)).json();falas=j.falas||[];if(j.roteiro)rot=j.roteiro;if(j.pecas.length){montar(j.pecas)}if(j.roteiro&&boneco&&JSON.stringify([rot,falas])!==ult){ult=JSON.stringify([rot,falas]);if(falas.length)$('info').textContent='Cena com voz pronta. Toque em Ver ou Gravar.';else tocar(true)}}catch{}},5000);
 $('ver').onclick=()=>tocar(false);$('gravar').onclick=()=>tocar(true);
 $('img').onchange=e=>{const f=e.target.files[0];if(!f)return;const i=new Image();i.onload=()=>{juntas=null;inflar(i);boneco=model.children[0];base=boneco.geometry.attributes.position.array.slice();boneco.frustumCulled=false;
 caixa={x0:1e9,x1:-1e9,y0:1e9,y1:-1e9};for(let k=0;k<base.length;k+=3){caixa.x0=Math.min(caixa.x0,base[k]);caixa.x1=Math.max(caixa.x1,base[k]);caixa.y0=Math.min(caixa.y0,base[k+1]);caixa.y1=Math.max(caixa.y1,base[k+1])}quadro(8)};i.src=URL.createObjectURL(f)};
-(async()=>{let l=[];try{const s=localStorage.getItem('sala');if(s){const j=await(await fetch('/cena?sala='+s)).json();l=j.pecas;if(j.roteiro)rot=j.roteiro}}catch{}montar(l.length?l:padrao);ult=JSON.stringify(rot);$('info').textContent=(l.length?l.length+' peças da sua cena carregadas.':'Sua cena salva está vazia, usei um cenário simples.')+(juntas?' Personagem pronto.':' Escolha a imagem do personagem.')})();
+(async()=>{let l=[];try{const s=localStorage.getItem('sala');if(s){const j=await(await fetch('/cena?sala='+s)).json();l=j.pecas;falas=j.falas||[];if(j.roteiro)rot=j.roteiro}}catch{}montar(l.length?l:padrao);ult=JSON.stringify([rot,falas]);$('info').textContent=(l.length?l.length+' peças da sua cena carregadas.':'Sua cena salva está vazia, usei um cenário simples.')+(juntas?' Personagem pronto.':' Escolha a imagem do personagem.')})();
 </script></body></html>

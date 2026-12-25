@@ -2,6 +2,7 @@ import { getStore } from '@netlify/blobs';
 import { randomUUID } from 'node:crypto';
 import { preparar, quadro, png, motor } from '../render.mjs';
 import { mercado, personagem, cenario, inspecionar } from '../modelos.mjs';
+import { gerarFala, envelope, palavras } from '../voz.mjs';
 const cor={type:'string',description:'#rrggbb'};
 const pers={type:'object',properties:{cor_pele:cor,cor_cabelo:cor,cor_camisa:cor,cor_calca:cor,cor_sapato:cor,cabelo:{enum:['curto','longo','moicano','careca']},expressao:{enum:['feliz','triste','surpreso','bravo']},acessorios:{type:'array',items:{enum:['oculos','chapeu','mochila']}}}};
 const tema={enum:['praca','floresta','cidade','quarto','praia','briga_mercado']};
@@ -16,7 +17,7 @@ const tools=[
 perfil:{type:'array',items:{type:'array',items:{type:'number'}},description:'forma torno (vasos, taças, sinos): pontos [raio, y] de baixo para cima, entre -0.5 e 0.5, até 24; comece e termine com raio 0 para fechar'},
 contorno:{type:'array',items:{type:'array',items:{type:'number'}},description:'forma extrusao (estrela, coração, asa, letra): pontos [x,y] do desenho em ordem, entre -0.5 e 0.5, até 40, sem cruzar linhas; a espessura é tamanho z'},
 vertices:{type:'array',items:{type:'array',items:{type:'number'}},description:'forma malha: pontos [x,y,z] entre -0.5 e 0.5, até 300'},
-faces:{type:'array',items:{type:'array',items:{type:'integer'}},description:'forma malha: índices dos vértices de cada face, até 500'},cor:{type:'string',description:'#rrggbb'},posicao:vec,tamanho:vec,rotacao:vec,parte:{enum:['corpo','cabeca','braco_e','braco_d','perna_e','perna_d','corda','fam1','fam2','fam3','fam4','fam1_braco','fam2_braco','fam3_braco','fam4_braco'],description:'fam1 a fam4 = figurantes que pulam sozinhos (todas as peças da pessoa); famN_braco = braço erguido dele, que balança. corda = corda de pular, que gira na ação pular (modele pendurada das mãos até o chão). Obrigatório em toda peça do personagem, para ele poder ser animado. Omita no cenário.'}},required:['forma','posicao','tamanho']}}},required:['pecas']}},
+faces:{type:'array',items:{type:'array',items:{type:'integer'}},description:'forma malha: índices dos vértices de cada face, até 500'},cor:{type:'string',description:'#rrggbb'},posicao:vec,tamanho:vec,rotacao:vec,boca:{type:'boolean',description:'peça da boca: abre quando há fala'},parte:{enum:['corpo','cabeca','braco_e','braco_d','perna_e','perna_d','corda','fam1','fam2','fam3','fam4','fam1_braco','fam2_braco','fam3_braco','fam4_braco'],description:'fam1 a fam4 = figurantes que pulam sozinhos (todas as peças da pessoa); famN_braco = braço erguido dele, que balança. corda = corda de pular, que gira na ação pular (modele pendurada das mãos até o chão). Obrigatório em toda peça do personagem, para ele poder ser animado. Omita no cenário.'}},required:['forma','posicao','tamanho']}}},required:['pecas']}},
 {name:'criar_animacao',description:'Define o roteiro da animação. Anima as peças que têm o campo parte (se faltar, reenvie a cena com criar_modelo, mantendo as mesmas peças e adicionando parte). A página /animacao.html grava o vídeo sozinha. As cenas tocam em sequência; o ideal é de 20 a 25 segundos no total (acima de 25 não exporta). O usuário toca em Ver ou Gravar na página.',inputSchema:{type:'object',properties:{cenas:{type:'array',maxItems:20,items:{type:'object',properties:{acao:{enum:['andar','correr','olhar','acenar','pular','comemorar','dancar','parado']},
 destino:{type:'array',items:{type:'number'},description:'[x,z] onde o personagem chega ao fim da cena; anda e vira para lá sozinho (x -7 a 7, z -8 a 8)'},
 altura:{type:'number',description:'altura do personagem ao fim da cena (voar, descer do céu)'},
@@ -30,6 +31,8 @@ segundos:{type:'number',minimum:1,maximum:15},camera_angulo:{type:'number',descr
 {name:'exportar_animacao',description:'Inicia a renderização do MP4 em segundo plano e devolve o id. Depois chame listar_arquivos até o status ser pronto (pode levar alguns minutos) e entregue o link. Exige peças com o campo parte e roteiro de até 25 segundos.',inputSchema:{type:'object',properties:{fps:{enum:[30,60,120],description:'padrão 60; cai para 30 se uma exportação a 60 falhou nas últimas 24h'},resolucao:{enum:[360,720,1080],description:'largura em pé; padrão 720'}}}},
 {name:'listar_arquivos',description:'Mostra o status, o progresso e o link de cada vídeo.',inputSchema:{type:'object',properties:{}}},
 {name:'baixar_arquivo',description:'Devolve os bytes de um vídeo gerado.',inputSchema:{type:'object',properties:{id:{type:'string'}},required:['id']}},
+{name:'criar_fala',description:'Gera uma fala com voz (ElevenLabs) e coloca no vídeo; a boca do personagem mexe sozinha. Devolve o tempo de cada palavra: ajuste o roteiro com criar_animacao para combinar. Faça depois de criar o personagem (criar_video apaga as falas).',inputSchema:{type:'object',properties:{texto:{type:'string',maxLength:300},inicio:{type:'number',description:'segundo do vídeo em que a fala começa'},voz_id:{type:'string'}},required:['texto']}},
+{name:'limpar_falas',description:'Remove todas as falas da cena.',inputSchema:{type:'object',properties:{}}},
 {name:'ver_cena',description:'Retorna as peças da cena atual.',inputSchema:{type:'object',properties:{}}}];
 export default async (req) => {
   const url = new URL(req.url), sala = url.searchParams.get('sala') || '';
@@ -40,6 +43,12 @@ export default async (req) => {
     return dados ? new Response(dados, { headers: { 'Content-Type': 'video/mp4', 'Content-Disposition': 'attachment; filename="animacao.mp4"' } }) : new Response('Arquivo não encontrado', { status: 404 });
   }
   if (!/^[a-f0-9-]{36}$/.test(sala)) return new Response('Sala inválida', { status: 400 });
+  const audios = getStore({ name: 'audios', consistency: 'strong' });
+  if (url.pathname === '/audio') {
+    const id = url.searchParams.get('id') || '';
+    const d = /^[a-f0-9-]{36}$/.test(id) && await audios.get(`${sala}/${id}`, { type: 'stream' });
+    return d ? new Response(d, { headers: { 'Content-Type': 'audio/mpeg' } }) : new Response(null, { status: 404 });
+  }
   const store = getStore({ name: 'cenas', consistency: 'strong' });
   const ler = async () => (await store.get(sala, { type: 'json' })) || { versao: 0, pecas: [] };
   if (url.pathname === '/cena') return Response.json(await ler());
@@ -72,19 +81,40 @@ export default async (req) => {
     }
     if (name === 'criar_video') {
       if (a.tema === 'briga_mercado') {
-        await salvarCena(mercado());
+        await salvarCena({ ...mercado(), falas: [] });
         return text('História pronta: briga pelo último salgadinho (23 s). Exporte com exportar_animacao.');
       }
       const cenas = a.cenas?.length ? a.cenas : [['andar',5,-35,19,'dia'],['olhar',3,30,14,'dia'],['acenar',4,-20,13,'tarde'],['dancar',5,25,16,'tarde'],['comemorar',5,0,19,'noite']].map(([acao,segundos,camera_angulo,camera_distancia,ceu]) => ({acao,segundos,camera_angulo,camera_distancia,ceu}));
       if (cenas.length > 20 || !cenas.every((c) => c && c.segundos >= 1 && c.segundos <= 15) || cenas.reduce((n, c) => n + +c.segundos, 0) > 25) return text('Roteiro inválido: cenas de 1 a 15 s, total até 25 s.', true);
       const pecas = personagem(a.personagem).concat(cenario(a.tema));
-      await salvarCena({ pecas, roteiro: cenas });
+      await salvarCena({ pecas, roteiro: cenas, falas: [] });
       return text(`Vídeo montado com ${pecas.length} peças. Confira com renderizar_cena ou exporte.`);
     }
     if (name === 'inspecionar_cena') {
       const r = inspecionar(cena, a.corrigir);
       if (a.corrigir && r.pecas !== cena.pecas) await salvarCena({ pecas: r.pecas });
       return text(r.problemas.length ? r.problemas.join('\n') + (r.pecas !== cena.pecas ? '\nAltura corrigida.' : '') : 'Nenhum problema detectado.');
+    }
+    if (name === 'limpar_falas') { await salvarCena({ falas: [] }); return text('Falas removidas.'); }
+    if (name === 'criar_fala') {
+      const t = typeof a.texto === 'string' ? a.texto.trim() : '', falas = cena.falas || [], inicio = Math.max(0, +a.inicio || 0);
+      if (!t || t.length > 300) return text('O texto precisa ter de 1 a 300 caracteres.', true);
+      if (falas.length >= 6 || inicio >= 25) return text('Limite: 6 falas por cena, começando antes dos 25 s. Use limpar_falas.', true);
+      // Limite diário global para proteger os créditos.
+      const uso = getStore({ name: 'uso', consistency: 'strong' }), dia = new Date().toISOString().slice(0, 10);
+      const n = (await uso.get(dia, { type: 'json' })) || 0;
+      if (n >= 40) return text('Limite diário de 40 falas atingido.', true);
+      try {
+        const g = await gerarFala(t, a.voz_id), { dur, env } = envelope(g.alinhamento);
+        await uso.setJSON(dia, n + 1);
+        if (inicio + dur > 25) return text(`A fala dura ${dur.toFixed(1)} s e passaria de 25 s. Encurte ou comece antes.`, true);
+        if (falas.some((x) => inicio < x.inicio + x.dur && x.inicio < inicio + dur)) return text('Essa fala se sobrepõe a outra. Mude o inicio.', true);
+        const id = randomUUID();
+        await audios.set(`${sala}/${id}`, new Uint8Array(g.mp3).buffer);
+        await salvarCena({ falas: [...falas, { id, inicio, dur, env, texto: t }] });
+        const tempos = palavras(g.alinhamento).map((w) => `${w.p} ${(inicio+w.de).toFixed(2)}-${(inicio+w.ate).toFixed(2)}`).join('; ');
+        return text(`Fala de ${dur.toFixed(2)} s, de ${inicio} a ${(inicio+dur).toFixed(2)} s. Palavras: ${tempos}. O roteiro precisa durar pelo menos até o fim da fala.`);
+      } catch (e) { return text(String(e.message || e), true); }
     }
     if (name === 'ver_cena') return text(JSON.stringify(cena.pecas));
     if (name === 'criar_modelo' && Array.isArray(a.pecas) && a.pecas.every((p) => p && typeof p === 'object')) {
@@ -110,16 +140,17 @@ export default async (req) => {
     const link = (id) => ({ type: 'resource_link', uri: `${url.origin}/arquivo?id=${id}`, name: 'animacao.mp4', mimeType: 'video/mp4' });
     if (name === 'renderizar_cena') {
       const t = Math.max(0, Math.min(total - 1, +a.segundo || 3));
-      return ok({ content: [{ type: 'image', mimeType: 'image/png', data: png(quadro(preparar(cena.pecas), motor(roteiro), t)).toString('base64') }] });
+      return ok({ content: [{ type: 'image', mimeType: 'image/png', data: png(quadro(preparar(cena.pecas), motor(roteiro, cena.falas), t)).toString('base64') }] });
     }
     if (name === 'exportar_animacao') {
       if (!cena.pecas.some((p) => p.parte || p.grupo)) return text('Nenhuma peça tem o campo parte. Use ver_cena e reenvie as peças com criar_modelo, marcando as do personagem.', true);
       if (total > 25) return text('O roteiro passa de 25 segundos. Encurte com criar_animacao.', true);
+      if ((cena.falas || []).some((x) => x.inicio + x.dur > total + .05)) return text('Há fala que termina depois do roteiro. Alongue com criar_animacao.', true);
       const todos = await lerJobs();
       if (todos.some((j) => ['na fila','renderizando'].includes(j.status) && Date.now() - j.criado < 9e5)) return text('Já há um vídeo sendo renderizado. Use listar_arquivos.', true);
       for (const j of todos.filter((j) => Date.now() - j.criado > 864e5)) { await videos.delete(j.id); await jobs.delete(`${sala}/${j.id}`); }
       const id = randomUUID(), chave = `${sala}/${id}`, fps = [30,60,120].includes(a.fps) ? a.fps : todos.some((j) => j.status === 'erro' && j.fps === 60) ? 30 : 60, resolucao = [360,720,1080].includes(a.resolucao) ? a.resolucao : 720;
-      await jobs.setJSON(chave, { id, criado: Date.now(), status: 'na fila', fps, resolucao, pecas: cena.pecas, roteiro });
+      await jobs.setJSON(chave, { id, criado: Date.now(), status: 'na fila', fps, resolucao, pecas: cena.pecas, roteiro, falas: cena.falas || [], sala });
       const r = await fetch(`${url.origin}/exportar`, { method: 'POST', body: JSON.stringify({ chave }) });
       if (!r.ok) return text(`Não consegui iniciar a renderização (HTTP ${r.status}).`, true);
       return text(`Renderização iniciada: ${id}, ${fps} FPS, ${resolucao}p. Consulte listar_arquivos.`);
@@ -130,13 +161,13 @@ export default async (req) => {
       const f = lista.find((j) => j.status === 'erro' && j.fps === 60 && !j.refeito);
       if (f && !lista.some((j) => ['na fila','renderizando'].includes(j.status))) {
         const id = randomUUID(), chave = `${sala}/${id}`;
-        const novo = { id, criado: Date.now(), status: 'na fila', fps: 30, resolucao: Math.min(f.resolucao, 720), pecas: f.pecas, roteiro: f.roteiro };
+        const novo = { id, criado: Date.now(), status: 'na fila', fps: 30, resolucao: Math.min(f.resolucao, 720), pecas: f.pecas, roteiro: f.roteiro, falas: f.falas, sala: f.sala };
         await jobs.setJSON(chave, novo);
         const r = await fetch(`${url.origin}/exportar`, { method: 'POST', body: JSON.stringify({ chave }) });
         if (r.ok) { f.refeito = id; await jobs.setJSON(`${sala}/${f.id}`, f); lista.push(novo); }
         else await jobs.delete(chave);
       }
-      return text(JSON.stringify(lista.map(({ pecas, roteiro, ...j }) => ({ ...j, url: j.status === 'pronto' ? link(j.id).uri : undefined }))));
+      return text(JSON.stringify(lista.map(({ pecas, roteiro, falas, sala: _, ...j }) => ({ ...j, url: j.status === 'pronto' ? link(j.id).uri : undefined }))));
     }
     if (name === 'baixar_arquivo') {
       const job = (await lerJobs()).find((j) => j.id === a.id && j.status === 'pronto');
@@ -149,4 +180,4 @@ export default async (req) => {
   }
   return Response.json({ jsonrpc: '2.0', id: m.id, error: { code: -32601, message: 'Método não encontrado' } });
 };
-export const config = { path: ['/mcp', '/cena', '/arquivo'] };
+export const config = { path: ['/mcp', '/cena', '/arquivo', '/audio'] };

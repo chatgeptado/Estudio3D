@@ -1,7 +1,14 @@
 const { sin, cos, max, min, round, PI } = Math;
 const suave = (x) => { x = max(0, min(1, x)); return x*x*x*(x*(x*6-15)+10); };
 const CEUS = { dia:[143,208,255], tarde:[255,154,107], noite:[27,31,85] };
-export function motor(rot) {
+export function boca(falas, t) {
+  for (const f of falas || []) {
+    const x = (t - f.inicio)*30, i = Math.floor(x);
+    if (i >= 0 && i < f.env.length) return f.env[i] + ((f.env[i+1] ?? 0) - f.env[i])*(x-i);
+  }
+  return 0;
+}
+export function motor(rot, falas) {
   let ini = 0, ang = 0, d = 18, cor = CEUS.dia;
   const S = rot.map((c) => {
     const s = { acao: c.acao, ini, dur: +c.segundos, fim: ini + +c.segundos };
@@ -75,7 +82,7 @@ export function motor(rot) {
       if (Number.isFinite(c.camera_angulo_fim)) E.ang += w*g*(c.camera_angulo_fim*PI/180 - S[j].v[0]);
       if (Number.isFinite(c.camera_distancia_fim)) E.d += w*g*(num(c.camera_distancia_fim,18,8,40) - S[j].v[1]);
     });
-    E.alvo = [ax, az]; E.trilhas = rot[0]?.trilhas || {}; E.t = t;
+    E.boca = boca(falas, t); E.alvo = [ax, az]; E.trilhas = rot[0]?.trilhas || {}; E.t = t;
     return E;
   };
 }

@@ -21,11 +21,12 @@ export function personagem(o = {}) {
   add('cilindro','#1c1c28',[0,3.05,0],[1.72,.22,1.04],'corpo'); add('esfera',cal,[0,2.9,0],[1.65,.65,1],'corpo');
   add('cilindro',pele,[0,5.05,0],[.5,.4,.5],'corpo');
   add('esfera',pele,[0,5.9,0],[1.8,1.85,1.7],'cabeca'); add('esfera',pele,[0,5.8,.86],[.2,.26,.2],'cabeca');
-  if (o.expressao === 'surpreso') add('esfera','#7a2a2a',[0,5.4,.79],[.3,.34,.1],'cabeca');
+  if (o.expressao === 'surpreso') { add('esfera','#7a2a2a',[0,5.4,.79],[.3,.34,.1],'cabeca'); }
   else for (let i = -2; i <= 2; i++) {
     const c = o.expressao === 'triste' ? -.03 : o.expressao === 'bravo' ? 0 : .035;
     add('esfera','#7a2a2a',[i*.11,5.4+c*i*i,.8-.012*i*i],[.14,.09,.08],'cabeca');
   }
+  add('esfera','#4a1515',[0,5.36,.76],[.46,.06,.1],'cabeca'); L.at(-1).boca = true; // abre quando há fala
   const estilo = o.cabelo || 'curto';
   if (estilo !== 'careca' && estilo !== 'moicano') { add('esfera',cab,[0,6.45,-.12],[1.95,1.15,1.85],'cabeca'); add('esfera',cab,[0,6,-.38],[1.85,1.5,1.2],'cabeca'); }
   if (estilo === 'longo') add('esfera',cab,[0,5.1,-.68],[1.7,2,.6],'corpo');

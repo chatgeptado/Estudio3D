@@ -78,7 +78,7 @@ const rgb = (s, d = [204,204,204]) => /^#[0-9a-f]{6}$/i.test(s) ? [1,3,5].map((i
 export function preparar(pecas) {
   const lista = pecas.slice(0, 400).map((p) => {
     const s = vec(p.tamanho,1), r = vec(p.rotacao,0).map((v) => v*PI/180), o = vec(p.posicao,0);
-    return { grupo: p.grupo, parte: p.parte, meio: o[1], cor: rgb(p.cor), T: malha(p.forma, p).map((t) => t.map((v) => gira([v[0]*s[0],v[1]*s[1],v[2]*s[2]], r).map((x,i) => x+o[i]))) };
+    return { boca: p.boca, grupo: p.grupo, parte: p.parte, meio: o[1], cor: rgb(p.cor), T: malha(p.forma, p).map((t) => t.map((v) => gira([v[0]*s[0],v[1]*s[1],v[2]*s[2]], r).map((x,i) => x+o[i]))) };
   });
   const juntas = {}; let chao = Infinity;
   for (const p of lista) if (p.parte) for (const v of p.T.flat()) {
@@ -177,6 +177,7 @@ export function quadro(cena, anim, t, W = 360, H = 640) {
           return [q[0], q[1] + abs(sin(t*4.5+n*1.7))*.3*festa, q[2]-11];
         }
         let q = v;
+        if (p.boca && E.boca) q = [q[0], p.meio + (q[1]-p.meio)*(1+5*E.boca) - .08*E.boca, q[2]];
         const d = p.parte.startsWith('perna') ? E.dobra || 0 : 0;
         if (d && p.meio < j.p[1]*.53) { const joelho = [j.p[0], j.p[1]*.52, j.p[2]]; q = gira(q.map((x,i) => x-joelho[i]), [d,0,0]).map((x,i) => x+joelho[i]); }
         q = gira(q.map((x,i) => x-j.p[i]), [rj[0]-.35*d, rj[1], rj[2]]).map((x,i) => x+j.p[i]);
