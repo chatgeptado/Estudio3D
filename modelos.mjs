@@ -35,6 +35,17 @@ export function personagem(o = {}) {
   if (ac.includes('oculos')) { for (const s of [-1,1]) for (const y of [-.22,.22]) add('caixa','#111111',[s*.32,6.05+y,.98],[.5,.06,.05],'cabeca'); add('caixa','#111111',[0,6.1,.98],[.16,.06,.05],'cabeca'); }
   if (ac.includes('chapeu')) { add('cilindro','#c9413a',[0,6.72,0],[2.3,.12,2.3],'cabeca'); add('cilindro','#c9413a',[0,7.05,0],[1.4,.6,1.4],'cabeca'); }
   if (ac.includes('mochila')) add('esfera','#e0932f',[0,3.95,-.72],[1.4,1.7,.75],'corpo');
+  if (o.bicicleta) {
+    const c = hex(o.bicicleta, '#d62f2f'), v = (forma, cor, pos, tam, extra) => L.push({ forma, cor, posicao: pos, tamanho: tam, parte: 'veiculo', ...extra });
+    const barra = (a, b, e = .18, cor = c) => { const dy = b[0]-a[0], dz = b[1]-a[1]; v('cilindro', cor, [0, (a[0]+b[0])/2, (a[1]+b[1])/2], [e, Math.hypot(dy, dz), e], { rotacao: [Math.atan2(dz, dy)*180/Math.PI, 0, 0] }); };
+    for (const z of [-1.7, 1.9]) {
+      v('rosca', '#1c1c28', [0, 1.05, z], [2.1, 1.6, 2.1], { rotacao: [0,0,90], espessura: .06 });
+      for (let i = 0; i < 4; i++) v('cilindro', '#c9ced8', [0, 1.05, z], [.06, 1.9, .06], { rotacao: [i*45, 0, 0], roda: [1.05, z] });
+    }
+    barra([1.05,-1.7], [2.35,-.45]); barra([1.05,-1.7], [.95,.15]); barra([.95,.15], [2.35,-.45]); barra([2.2,-.35], [2.4,1.35]); barra([.95,.15], [2.4,1.35]); barra([1.05,1.9], [3.6,1.15]);
+    v('cilindro', '#1c1c28', [0,3.65,1.15], [.16,2.8,.16], { rotacao: [0,0,90] });
+    v('caixa_arredondada', '#1c1c28', [0,2.45,-.45], [.7,.22,.9], { espessura: .4 });
+  }
   return L;
 }
 export function cenario(tema = 'praca') {
@@ -67,16 +78,14 @@ export function cenario(tema = 'praca') {
 }
 export function inspecionar(cena, corrigir) {
   let pecas = cena.pecas; const problemas = [];
-  const partes = new Set(pecas.map((x) => x.parte).filter(Boolean));
+  const partes = new Set(pecas.filter((x) => !x.ator).map((x) => x.parte).filter(Boolean));
   const falta = ['corpo','cabeca','braco_e','braco_d','perna_e','perna_d'].filter((n) => !partes.has(n));
   if (falta.length) problemas.push(`Sem peças em: ${falta.join(', ')} (não corrigível automaticamente).`);
   const base = (x) => (x.posicao?.[1] || 0) - Math.abs(x.tamanho?.[1] ?? 1)/2;
-  const chao = Math.min(...pecas.filter((x) => x.parte).map(base));
+  const chao = Math.min(...pecas.filter((x) => x.parte && !x.ator).map(base));
   if (Number.isFinite(chao) && Math.abs(chao) > .3) { problemas.push(`Personagem ${chao > 0 ? 'flutuando' : 'abaixo do chão'} (${chao.toFixed(2)}).`);
-    if (corrigir) pecas = pecas.map((x) => x.parte ? { ...x, posicao: [x.posicao[0], x.posicao[1]-chao, x.posicao[2]] } : x); }
-  if (pecas.length > 400) problemas.push('Mais de 400 peças: o MP4 ignora o excedente.');
-  const total = (cena.roteiro || []).reduce((n, c) => n + +c.segundos, 0);
-  if (total > 25) problemas.push(`Roteiro com ${total}s; o limite é 25s.`);
+    if (corrigir) pecas = pecas.map((x) => x.parte && !x.ator ? { ...x, posicao: [x.posicao[0], x.posicao[1]-chao, x.posicao[2]] } : x); }
+  if (pecas.length > 2500) problemas.push('Mais de 2500 peças: o MP4 ignora o excedente.');
   return { pecas, problemas };
 }
 

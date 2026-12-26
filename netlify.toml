@@ -4,5 +4,5 @@
   functions = "fn"
 
 [functions]
-  external_node_modules = ["h264-mp4-encoder", "ffmpeg-static"]
+  external_node_modules = ["ffmpeg-static"]
   included_files = ["node_modules/ffmpeg-static/ffmpeg"]
